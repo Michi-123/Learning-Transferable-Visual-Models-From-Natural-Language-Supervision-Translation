@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>自然言語による教師あり学習から転移可能な視覚モデルを学習する</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --bg-secondary: #161b22;
+    --text: #e6edf3;
+    --text-secondary: #8b949e;
+    --border: #30363d;
+    --accent: #58a6ff;
+    --accent-hover: #79c0ff;
+    --code-bg: #1f2937;
+    --math-bg: #1a2332;
+  }
+  * { box-sizing: border-box; }
+  body {
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
+    line-height: 1.8;
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 2rem 1.5rem;
+  }
+  h1, h2, h3, h4 {
+    color: var(--text);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 0.3em;
+    margin-top: 2.5em;
+  }
+  h1 { font-size: 1.8rem; border-bottom: 2px solid var(--accent); }
+  h2 { font-size: 1.4rem; }
+  h3 { font-size: 1.15rem; }
+  h4 { font-size: 1rem; }
+  p { margin: 1em 0; }
+  .original {
+    color: var(--text-secondary);
+    font-size: 0.9rem;
+    font-style: italic;
+    border-left: 3px solid var(--border);
+    padding-left: 1em;
+    margin: 1em 0;
+  }
+  .translation {
+    margin: 1em 0;
+  }
+  .section-block {
+    margin-bottom: 3em;
+  }
+  .math {
+    background: var(--math-bg);
+    padding: 0.8em 1.2em;
+    border-radius: 6px;
+    overflow-x: auto;
+    font-family: "Cambria Math", "Latin Modern Math", serif;
+    margin: 1em 0;
+    border: 1px solid var(--border);
+  }
+  .figure-ref {
+    background: var(--bg-secondary);
+    border: 1px dashed var(--accent);
+    border-radius: 6px;
+    padding: 0.8em 1.2em;
+    margin: 1em 0;
+    color: var(--accent);
+  }
+  .figure-ref::before {
+    content: "📊 ";
+  }
+  .table-ref {
+    background: var(--bg-secondary);
+    border: 1px dashed var(--accent);
+    border-radius: 6px;
+    padding: 0.8em 1.2em;
+    margin: 1em 0;
+    color: var(--accent);
+  }
+  .table-ref::before {
+    content: "📋 ";
+  }
+  .code-block {
+    background: var(--code-bg);
+    padding: 1em;
+    border-radius: 6px;
+    overflow-x: auto;
+    font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+    font-size: 0.85rem;
+    border: 1px solid var(--border);
+  }
+  .footnote {
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+    border-top: 1px solid var(--border);
+    padding-top: 0.5em;
+    margin-top: 2em;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .toc {
+    background: var(--bg-secondary);
+    border-radius: 8px;
+    padding: 1.5em;
+    margin: 2em 0;
+    border: 1px solid var(--border);
+  }
+  .toc h2 { margin-top: 0; border-bottom: none; }
+  .toc ol { padding-left: 1.5em; }
+  .toc li { margin: 0.4em 0; }
+  .authors {
+    color: var(--text-secondary);
+    font-size: 0.9rem;
+    text-align: center;
+    margin-bottom: 2em;
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 3em 0;
+  }
+  .note {
+    background: #1a2332;
+    border-left: 4px solid var(--accent);
+    padding: 0.8em 1.2em;
+    margin: 1em 0;
+    border-radius: 0 6px 6px 0;
+  }
+</style>
+</head>
+<body>
+
+<h1>自然言語による教師あり学習から転移可能な視覚モデルを学習する</h1>
+
+<div class="authors">
+Alec Radford * 1, Jong Wook Kim * 1, Chris Hallacy 1, Aditya Ramesh 1, Gabriel Goh 1, Sandhini Agarwal 1,<br>
+Girish Sastry 1, Amanda Askell 1, Pamela Mishkin 1, Jack Clark 1, Gretchen Krueger 1, Ilya Sutskever 1<br>
+*同等の貢献 1OpenAI, San Francisco, CA 94110, USA.<br>
+連絡先: <code>{alec, jongwook}@openai.com</code>
+</div>
+
+<div class="toc">
+<h2>目次</h2>
+<ol>
+  <li><a href="#abstract">要旨</a></li>
+  <li><a href="#intro">1. はじめにと動機付けとなる研究</a></li>
+  <li><a href="#approach">2. アプローチ</a>
+    <ol>
+      <li><a href="#s21">2.1 自然言語による教師あり学習</a></li>
+      <li><a href="#s22">2.2 十分に大きなデータセットの作成</a></li>
+      <li><a href="#s23">2.3 効率的な事前学習手法の選択</a></li>
+      <li><a href="#s24">2.4 モデルの選択とスケーリング</a></li>
+      <li><a href="#s25">2.5 訓練</a></li>
+    </ol>
+  </li>
+  <li><a href="#experiments">3. 実験</a>
+    <ol>
+      <li><a href="#s31">3.1 ゼロショット転移</a></li>
+      <li><a href="#s32">3.2 表現学習</a></li>
+      <li><a href="#s33">3.3 自然分布シフトへの頑健性</a></li>
+    </ol>
+  </li>
+</ol>
+</div>
+
+<!-- ============================================ -->
+<!-- 要旨 -->
+<!-- ============================================ -->
+<div class="section-block" id="abstract">
+<h2>要旨</h2>
+
+<p class="original"><strong>Original:</strong> State-of-the-art computer vision systems are trained to predict a fixed set of predetermined object categories. This restricted form of supervision limits their generality and usability since additional labeled data is needed to specify any other visual concept. Learning directly from raw text about images is a promising alternative which leverages a much broader source of supervision. We demonstrate that the simple pre-training task of predicting which caption goes with which image is an efficient and scalable way to learn SOTA image representations from scratch on a dataset of 400 million (image, text) pairs collected from the internet.</p>
+
+<p class="translation"><strong>翻訳:</strong> 最先端のコンピュータビジョンシステムは、固定された所定の物体カテゴリの集合を予測するように訓練されている。この制限された形の教師あり学習は、他の視覚概念を指定するために追加のラベル付きデータが必要となるため、その汎用性と有用性を制限している。画像に関する生テキストから直接学習することは、はるかに広範な教師信号の源を活用する有望な代替手段である。我々は、どのキャプションがどの画像に対応するかを予測するという単純な事前学習タスクが、インターネットから収集した4億の（画像、テキスト）ペアのデータセット上で、ゼロから最先端の画像表現を学習するための効率的かつスケーラブルな方法であることを実証する。</p>
+
+<p class="original"><strong>Original:</strong> After pre-training, natural language is used to reference learned visual concepts (or describe new ones) enabling zero-shot transfer of the model to downstream tasks. We study the performance of this approach by benchmarking on over 30 different existing computer vision datasets, spanning tasks such as OCR, action recognition in videos, geo-localization, and many types of fine-grained object classification. The model transfers non-trivially to most tasks and is often competitive with a fully supervised baseline without the need for any dataset specific training. For instance, we match the accuracy of the original ResNet-50 on ImageNet zero-shot without needing to use any of the 1.28 million training examples it was trained on.</p>
+
+<p class="translation"><strong>翻訳:</strong> 事前学習後、自然言語を用いて学習済みの視覚概念を参照したり（あるいは新しい概念を記述したり）することで、モデルの下流タスクへのゼロショット転移が可能になる。我々は、OCR、動画における行動認識、地理的位置推定、および多くの種類の細粒度物体分類などのタスクにわたる30以上の既存のコンピュータビジョンデータセットでベンチマークを行うことで、このアプローチの性能を研究する。モデルはほとんどのタスクに非自明的に転移し、データセット固有の訓練を必要とせずに完全教師ありベースラインとしばしば競争力がある。例えば、我々はImageNet上でゼロショットで元のResNet-50の精度に匹敵し、その訓練に用いられた128万の訓練例を一切使用していない。</p>
+</div>
+
+<!-- ============================================ -->
+<!-- 1. はじめに -->
+<!-- ============================================ -->
+<div class="section-block" id="intro">
+<h2>1. はじめにと動機付けとなる研究</h2>
+
+<p class="original"><strong>Original:</strong> Pre-training methods which learn directly from raw text have revolutionized NLP over the last few years (Dai &amp; Le, 2015; Peters et al., 2018; Howard &amp; Ruder, 2018; Radford et al., 2018; Devlin et al., 2018; Raffel et al., 2019). Task-agnostic objectives such as autoregressive and masked language modeling have scaled across many orders of magnitude in compute, model capacity, and data, steadily improving capabilities. The development of "text-to-text" as a standardized input-output interface (McCann et al., 2018; Radford et al., 2019; Raffel et al., 2019) has enabled task-agnostic architectures to zero-shot transfer to downstream datasets removing the need for specialized output heads or dataset specific customization. Flagship systems like GPT-3 (Brown et al., 2020) are now competitive across many tasks with bespoke models while requiring little to no dataset specific training data.</p>
+
+<p class="translation"><strong>翻訳:</strong> 生テキストから直接学習する事前学習手法は、過去数年間でNLPに革命をもたらした（Dai &amp; Le, 2015; Peters et al., 2018; Howard &amp; Ruder, 2018; Radford et al., 2018; Devlin et al., 2018; Raffel et al., 2019）。自己回帰言語モデリングやマスク言語モデリングといったタスク非依存の目的関数は、計算量、モデル容量、データの多くの桁にわたってスケールし、能力を着実に向上させてきた。「テキストからテキストへ」を標準化された入出力インターフェースとして開発したこと（McCann et al., 2018; Radford et al., 2019; Raffel et al., 2019）により、タスク非依存のアーキテクチャが下流データセットにゼロショット転移できるようになり、特殊な出力ヘッドやデータセット固有のカスタマイズの必要性がなくなった。GPT-3（Brown et al., 2020）のような旗艦システムは現在、データセット固有の訓練データをほとんど必要とせずに、多くのタスクで特注モデルと競争力がある。</p>
+
+<p class="original"><strong>Original:</strong> These results suggest that the aggregate supervision accessible to modern pre-training methods within web-scale collections of text surpasses that of high-quality crowd-labeled NLP datasets. However, in other fields such as computer vision it is still standard practice to pre-train models on crowd-labeled datasets such as ImageNet (Deng et al., 2009). Could scalable pre-training methods which learn directly from web text result in a similar breakthrough in computer vision? Prior work is encouraging.</p>
+
+<p class="translation"><strong>翻訳:</strong> これらの結果は、現代の事前学習手法がウェブ規模のテキストコレクション内でアクセスできる集合的な教師信号が、高品質なクラウドソースラベル付きNLPデータセットのそれを凌駕していることを示唆している。しかし、コンピュータビジョンなどの他の分野では、ImageNet（Deng et al., 2009）のようなクラウドソースラベル付きデータセットでモデルを事前学習することが依然として標準的な慣行である。ウェブテキストから直接学習するスケーラブルな事前学習手法は、コンピュータビジョンにおいて同様のブレークスルーをもたらすだろうか？先行研究は有望である。</p>
+
+<p class="original"><strong>Original:</strong> Over 20 years ago Mori et al. (1999) explored improving content based image retrieval by training a model to predict the nouns and adjectives in text documents paired with images. Quattoni et al. (2007) demonstrated it was possible to learn more data efficient image representations via manifold learning in the weight space of classifiers trained to predict words in captions associated with images. Srivastava &amp; Salakhutdinov (2012) explored deep representation learning by training multimodal Deep Boltzmann Machines on top of low-level image and text tag feature features. Joulin et al. (2016) modernized this line of work and demonstrated that CNNs trained to predict words in image captions learn useful image representations. They converted the title, description, and hashtag metadata of images in the YFCC100M dataset (Thomee et al., 2016) into a bag-of-words multi-label classification task and showed that pre-training AlexNet (Krizhevsky et al., 2012) to predict these labels learned representations which preformed similarly to ImageNet-based pre-training on transfer tasks. Li et al. (2017) then extended this approach to predicting phrase n-grams in addition to individual words and demonstrated the ability of their system to zero-shot transfer to other image classification datasets by scoring target classes based on their dictionary of learned visual n-grams and predicting the one with the highest score.</p>
+
+<p class="translation"><strong>翻訳:</strong> 20年以上前、Moriら（1999）は、画像とペアになったテキスト文書中の名詞と形容詞を予測するようにモデルを訓練することで、コンテンツベースの画像検索を改善することを探求した。Quattoniら（2007）は、画像に関連するキャプション中の単語を予測するように訓練された分類器の重み空間における多様体学習を通じて、よりデータ効率の良い画像表現を学習することが可能であることを実証した。Srivastava &amp; Salakhutdinov（2012）は、低レベルの画像特徴とテキストタグ特徴の上に多モーダルDeep Boltzmann Machineを訓練することで、深い表現学習を探求した。Joulinら（2016）はこの一連の研究を現代化し、画像キャプション中の単語を予測するように訓練されたCNNが有用な画像表現を学習することを実証した。彼らはYFCC100Mデータセット（Thomee et al., 2016）の画像のタイトル、説明、ハッシュタグメタデータをbag-of-words多ラベル分類タスクに変換し、これらのラベルを予測するようにAlexNet（Krizhevsky et al., 2012）を事前学習することで、転移タスクにおいてImageNetベースの事前学習と同様に機能する表現を学習することを示した。Liら（2017）はその後、このアプローチを個々の単語に加えてフレーズn-gramの予測に拡張し、学習された視覚n-gramの辞書に基づいてターゲットクラスをスコアリングし、最高スコアのものを予測することで、他の画像分類データセットへのゼロショット転移能力を実証した。</p>
+
+<p class="original"><strong>Original:</strong> Adopting more recent architectures and pre-training approaches, VirTex (Desai &amp; Johnson, 2020), ICMLM (Bulent Sariyildiz et al., 2020), and ConVIRT (Zhang et al., 2020) have recently demonstrated the potential of transformer-based language modeling, masked language modeling, and contrastive objectives to learn image representations from text.</p>
+
+<p class="translation"><strong>翻訳:</strong> より最近のアーキテクチャと事前学習アプローチを採用し、VirTex（Desai &amp; Johnson, 2020）、ICMLM（Bulent Sariyildiz et al., 2020）、およびConVIRT（Zhang et al., 2020）は最近、トランスフォーマーベースの言語モデリング、マスク言語モデリング、および対照的目的関数がテキストから画像表現を学習する可能性を実証した。</p>
+
+<p class="original"><strong>Original:</strong> While exciting as proofs of concept, using natural language supervision for image representation learning is still rare. This is likely because demonstrated performance on common benchmarks is much lower than alternative approaches. For example, Li et al. (2017) reach only 11.5% accuracy on ImageNet in a zero-shot setting. This is well below the 88.4% accuracy of the current state of the art (Xie et al., 2020). It is even below the 50% accuracy of classic computer vision approaches (Deng et al., 2012). Instead, more narrowly scoped but well-targeted uses of weak supervision have improved performance. Mahajan et al. (2018) showed that predicting ImageNet related hashtags on Instagram images is an effective pre-training task. When fine-tuned to ImageNet these pre-trained models increased accuracy by over 5% and improved the overall state of the art at the time. Kolesnikov et al. (2019) and Dosovitskiy et al. (2020) have also demonstrated large gains on a broader set of transfer benchmarks by pre-training models to predict the classes of the noisily labeled JFT-300M dataset.</p>
+
+<p class="translation"><strong>翻訳:</strong> 概念実証としては刺激的であるものの、画像表現学習に自然言語による教師あり学習を用いることは依然として稀である。これはおそらく、一般的なベンチマークで実証された性能が代替アプローチよりもはるかに低いためである。例えば、Liら（2017）はゼロショット設定でImageNet上でわずか11.5%の精度しか達成していない。これは現在の最先端の88.4%の精度（Xie et al., 2020）をはるかに下回る。古典的なコンピュータビジョンアプローチの50%の精度（Deng et al., 2012）さえ下回っている。代わりに、より狭い範囲だが的を絞った弱教師あり学習の使用が性能を改善してきた。Mahajanら（2018）は、Instagram画像上のImageNet関連ハッシュタグを予測することが効果的な事前学習タスクであることを示した。ImageNetにファインチューニングすると、これらの事前学習済みモデルは精度を5%以上向上させ、当時の最先端を改善した。Kolesnikovら（2019）とDosovitskiyら（2020）も、ノイズの多いラベル付きJFT-300Mデータセットのクラスを予測するようにモデルを事前学習することで、より広範な転移ベンチマークで大きな向上を実証した。</p>
+
+<p class="original"><strong>Original:</strong> This line of work represents the current pragmatic middle ground between learning from a limited amount of supervised "gold-labels" and learning from practically unlimited amounts of raw text. However, it is not without compromises. Both works carefully design, and in the process limit, their supervision to 1000 and 18291 classes respectively. Natural language is able to express, and therefore supervise, a much wider set of visual concepts through its generality. Both approaches also use static softmax classifiers to perform prediction and lack a mechanism for dynamic outputs. This severely curtails their flexibility and limits their "zero-shot" capabilities.</p>
+
+<p class="translation"><strong>翻訳:</strong> この一連の研究は、限られた量の教師あり「ゴールドラベル」からの学習と、事実上無制限の量の生テキストからの学習との間の、現在の実用的な中間地点を表している。しかし、妥協がないわけではない。両研究とも、それぞれ1000クラスと18291クラスに教師信号を注意深く設計し、その過程で制限している。自然言語はその汎用性を通じて、はるかに広範な視覚概念を表現し、したがって教師信号として与えることができる。両アプローチともまた、予測を行うために静的なソフトマックス分類器を使用し、動的出力のためのメカニズムを欠いている。これは彼らの柔軟性を著しく制限し、「ゼロショット」能力を限定している。</p>
+
+<p class="original"><strong>Original:</strong> A crucial difference between these weakly supervised models and recent explorations of learning image representations directly from natural language is scale. While Mahajan et al. (2018) and Kolesnikov et al. (2019) trained their models for accelerator years on millions to billions of images, VirTex, ICMLM, and ConVIRT trained for accelerator days on one to two hundred thousand images. In this work, we close this gap and study the behaviors of image classifiers trained with natural language supervision at large scale. Enabled by the large amounts of publicly available data of this form on the internet, we create a new dataset of 400 million (image, text) pairs and demonstrate that a simplified version of ConVIRT trained from scratch, which we call CLIP, for Contrastive Language-Image Pre-training, is an efficient method of learning from natural language supervision. We study the scalability of CLIP by training a series of eight models spanning almost 2 orders of magnitude of compute and observe that transfer performance is a smoothly predictable function of compute (Hestness et al., 2017; Kaplan et al., 2020). We find that CLIP, similar to the GPT family, learns to perform a wide set of tasks during pre-training including OCR, geo-localization, action recognition, and many others. We measure this by benchmarking the zero-shot transfer performance of CLIP on over 30 existing datasets and find it can be competitive with prior task-specific supervised models. We also confirm these findings with linear-probe representation learning analysis and show that CLIP outperforms the best publicly available ImageNet model while also being more computationally efficient. We additionally find that zero-shot CLIP models are much more robust than equivalent accuracy supervised ImageNet models which suggests that zero-shot evaluation of task-agnostic models is much more representative of a model's capability. These results have significant policy and ethical implications, which we consider in Section 7.</p>
+
+<p class="translation"><strong>翻訳:</strong> これらの弱教師ありモデルと、自然言語から直接画像表現を学習する最近の探求との間の決定的な違いはスケールである。Mahajanら（2018）とKolesnikovら（2019）は数百万から数十億の画像でアクセラレータ年単位でモデルを訓練したのに対し、VirTex、ICMLM、ConVIRTは10万から20万の画像でアクセラレータ日単位で訓練した。本研究では、このギャップを埋め、大規模な自然言語による教師あり学習で訓練された画像分類器の振る舞いを研究する。インターネット上でこの形式の公開データが大量に利用可能であることを活用し、我々は4億の（画像、テキスト）ペアからなる新しいデータセットを作成し、ゼロから訓練されたConVIRTの簡略版（我々はCLIP、すなわちContrastive Language-Image Pre-trainingと呼ぶ）が、自然言語による教師あり学習からの効率的な学習方法であることを実証する。我々は、ほぼ2桁の計算量にわたる8つのモデルシリーズを訓練することでCLIPのスケーラビリティを研究し、転移性能が計算量の滑らかに予測可能な関数であることを観察する（Hestness et al., 2017; Kaplan et al., 2020）。CLIPはGPTファミリーと同様に、事前学習中にOCR、地理的位置推定、行動認識など多くのタスクを実行することを学習することを見出した。我々は30以上の既存データセットでCLIPのゼロショット転移性能をベンチマークすることでこれを測定し、以前のタスク固有の教師ありモデルと競争力があることを見出した。また、線形プローブ表現学習分析でこれらの知見を確認し、CLIPが公開されている最良のImageNetモデルを上回りながら、計算効率も高いことを示す。さらに、ゼロショットCLIPモデルは同等の精度の教師ありImageNetモデルよりもはるかに頑健であることを見出し、これはタスク非依存モデルのゼロショット評価がモデルの能力をより代表していることを示唆している。これらの結果は重要な政策的および倫理的含意を持ち、第7節で考察する。</p>
+
+<div class="figure-ref">図2: CLIPは画像キャプションベースラインよりもゼロショット転移においてはるかに効率的である。Transformer言語モデルはゼロショットImageNet分類において比較的弱い。Bag-of-Words（BoW）予測ベースラインよりも3倍遅く学習し、CLIPの対照的目的関数に置き換えるとさらに4倍効率が向上する。</div>
+</div>
+
+<!-- ============================================ -->
+<!-- 2. アプローチ -->
+<!-- ============================================ -->
+<div class="section-block" id="approach">
+<h2>2. アプローチ</h2>
+
+<h3 id="s21">2.1 自然言語による教師あり学習</h3>
+
+<p class="original"><strong>Original:</strong> At the core of our approach is the idea of learning perception from supervision contained in natural language. As discussed in the introduction, this is not at all a new idea, however terminology used to describe work in this space is varied, even seemingly contradictory, and stated motivations are diverse. Zhang et al. (2020), Gomez et al. (2017), Joulin et al. (2016), and Desai &amp; Johnson (2020) all introduce methods which learn visual representations from text paired with images but describe their approaches as unsupervised, self-supervised, weakly supervised, and supervised respectively.</p>
+
+<p class="translation"><strong>翻訳:</strong> 我々のアプローチの核心は、自然言語に含まれる教師信号から知覚を学習するというアイデアである。序論で議論したように、これは全く新しいアイデアではないが、この分野の研究を記述するために使用される用語は多様で、一見矛盾しているようにも見え、述べられている動機も多様である。Zhangら（2020）、Gomezら（2017）、Joulinら（2016）、およびDesai &amp; Johnson（2020）はすべて、画像とペアになったテキストから視覚表現を学習する方法を導入しているが、それぞれのアプローチを教師なし、自己教師あり、弱教師あり、教師ありと記述している。</p>
+
+<p class="original"><strong>Original:</strong> We emphasize that what is common across this line of work is not any of the details of the particular methods used but the appreciation of natural language as a training signal. All these approaches are learning from natural language supervision. Although early work wrestled with the complexity of natural language when using topic model and n-gram representations, improvements in deep contextual representation learning suggest we now have the tools to effectively leverage this abundant source of supervision (McCann et al., 2017).</p>
+
+<p class="translation"><strong>翻訳:</strong> この一連の研究に共通するのは、使用される特定の方法の詳細ではなく、訓練信号としての自然言語の評価であることを強調する。これらすべてのアプローチは自然言語による教師あり学習から学んでいる。初期の研究はトピックモデルやn-gram表現を使用する際の自然言語の複雑さと格闘したが、深い文脈表現学習の進歩は、我々が今やこの豊富な教師信号の源を効果的に活用するツールを持っていることを示唆している（McCann et al., 2017）。</p>
+
+<p class="original"><strong>Original:</strong> Learning from natural language has several potential strengths over other training methods. It's much easier to scale natural language supervision compared to standard crowd-sourced labeling for image classification since it does not require annotations to be in a classic "machine learning compatible format" such as the canonical 1-of-N majority vote "gold label". Instead, methods which work on natural language can learn passively from the supervision contained in the vast amount of text on the internet. Learning from natural language also has an important advantage over most unsupervised or self-supervised learning approaches in that it doesn't "just" learn a representation but also connects that representation to language which enables flexible zero-shot transfer. In the following subsections, we detail the specific approach we settled on.</p>
+
+<p class="translation"><strong>翻訳:</strong> 自然言語からの学習には、他の訓練方法に比べていくつかの潜在的な強みがある。画像分類のための標準的なクラウドソースラベリングと比較して、自然言語による教師あり学習はスケールしやすい。なぜなら、正規の1-of-N多数決「ゴールドラベル」のような古典的な「機械学習互換形式」でアノテーションを必要としないからである。代わりに、自然言語で機能する方法は、インターネット上の膨大なテキストに含まれる教師信号から受動的に学習できる。自然言語からの学習はまた、ほとんどの教師なしまたは自己教師あり学習アプローチに対する重要な利点を持っている。それは「単に」表現を学習するだけでなく、その表現を言語に結びつけ、柔軟なゼロショット転移を可能にするからである。以下のサブセクションでは、我々が採用した具体的なアプローチを詳述する。</p>
+
+<h3 id="s22">2.2 十分に大きなデータセットの作成</h3>
+
+<p class="original"><strong>Original:</strong> Existing work has mainly used three datasets, MS-COCO (Lin et al., 2014), Visual Genome (Krishna et al., 2017), and YFCC100M (Thomee et al., 2016). While MS-COCO and Visual Genome are high quality crowd-labeled datasets, they are small by modern standards with approximately 100,000 training photos each. By comparison, other computer vision systems are trained on up to 3.5 billion Instagram photos (Mahajan et al., 2018). YFCC100M, at 100 million photos, is a possible alternative, but the metadata for each image is sparse and of varying quality. Many images use automatically generated filenames like 20160716 113957.JPG as "titles" or contain "descriptions" of camera exposure settings. After filtering to keep only images with natural language titles and/or descriptions in English, the dataset shrunk by a factor of 6 to only 15 million photos. This is approximately the same size as ImageNet.</p>
+
+<p class="translation"><strong>翻訳:</strong> 既存の研究は主に3つのデータセット、MS-COCO（Lin et al., 2014）、Visual Genome（Krishna et al., 2017）、およびYFCC100M（Thomee et al., 2016）を使用してきた。MS-COCOとVisual Genomeは高品質なクラウドソースラベル付きデータセットであるが、現代の基準では小さく、それぞれ約10万枚の訓練写真しかない。比較すると、他のコンピュータビジョンシステムは最大35億枚のInstagram写真で訓練されている（Mahajan et al., 2018）。YFCC100Mは1億枚の写真で、可能な代替手段だが、各画像のメタデータは疎で品質も様々である。多くの画像は「20160716 113957.JPG」のような自動生成されたファイル名を「タイトル」として使用したり、カメラの露出設定の「説明」を含んでいたりする。英語の自然言語のタイトルおよび/または説明を持つ画像のみを保持するようにフィルタリングした後、データセットは6分の1に縮小し、わずか1500万枚の写真になった。これはImageNetとほぼ同じサイズである。</p>
+
+<p class="original"><strong>Original:</strong> A major motivation for natural language supervision is the large quantities of data of this form available publicly on the internet. Since existing datasets do not adequately reflect this possibility, considering results only on them would underestimate the potential of this line of research. To address this, we constructed a new dataset of 400 million (image, text) pairs collected form a variety of publicly available sources on the Internet. To attempt to cover as broad a set of visual concepts as possible, we search for (image, text) pairs as part of the construction process whose text includes one of a set of 500,000 queries. We approximately class balance the results by including up to 20,000 (image, text) pairs per query. The resulting dataset has a similar total word count as the WebText dataset used to train GPT-2. We refer to this dataset as WIT for WebImageText.</p>
+
+<p class="translation"><strong>翻訳:</strong> 自然言語による教師あり学習の主要な動機は、この形式のデータがインターネット上で公開されている大量に存在することである。既存のデータセットはこの可能性を適切に反映していないため、それらでの結果のみを考慮すると、この一連の研究の可能性を過小評価することになる。これに対処するため、我々はインターネット上の様々な公開ソースから収集した4億の（画像、テキスト）ペアからなる新しいデータセットを構築した。可能な限り広範な視覚概念の集合をカバーする試みとして、構築プロセスの一環として、テキストが50万のクエリの集合のうちの1つを含む（画像、テキスト）ペアを検索した。クエリごとに最大2万の（画像、テキスト）ペアを含めることで、結果をほぼクラスバランスした。結果として得られたデータセットは、GPT-2の訓練に使用されたWebTextデータセットと同程度の総単語数を持つ。我々はこのデータセットをWIT（WebImageText）と呼ぶ。</p>
+
+<h3 id="s23">2.3 効率的な事前学習手法の選択</h3>
+
+<p class="original"><strong>Original:</strong> State-of-the-art computer vision systems use very large amounts of compute. Mahajan et al. (2018) required 19 GPU years to train their ResNeXt101-32x48d and Xie et al. (2020) required 33 TPUv3 core-years to train their Noisy Student EfficientNet-L2. When considering that both these systems were trained to predict only 1000 ImageNet classes, the task of learning an open set of visual concepts from natural language seems daunting. In the course of our efforts, we found training efficiency was key to successfully scaling natural language supervision and we selected our final pre-training method based on this metric.</p>
+
+<p class="translation"><strong>翻訳:</strong> 最先端のコンピュータビジョンシステムは非常に大量の計算を使用する。Mahajanら（2018）はResNeXt101-32x48dの訓練に19 GPU年を必要とし、Xieら（2020）はNoisy Student EfficientNet-L2の訓練に33 TPUv3コア年を必要とした。これらのシステムが両方ともわずか1000のImageNetクラスを予測するように訓練されたことを考慮すると、自然言語から開集合の視覚概念を学習するタスクは気が遠くなるように思える。我々の取り組みの過程で、訓練効率が自然言語による教師あり学習を成功裏にスケールする鍵であることを見出し、この指標に基づいて最終的な事前学習手法を選択した。</p>
+
+<p class="original"><strong>Original:</strong> Our initial approach, similar to VirTex, jointly trained an image CNN and text transformer from scratch to predict the caption of an image. However, we encountered difficulties efficiently scaling this method. In Figure 2 we show that a 63 million parameter transformer language model, which already uses twice the compute of its ResNet-50 image encoder, learns to recognize ImageNet classes three times slower than a much simpler baseline that predicts a bag-of-words encoding of the same text.</p>
+
+<p class="translation"><strong>翻訳:</strong> 我々の初期のアプローチは、VirTexと同様に、画像のキャプションを予測するために画像CNNとテキストトランスフォーマーをゼロから共同訓練するものであった。しかし、この方法を効率的にスケールするのに困難に直面した。図2では、6300万パラメータのトランスフォーマー言語モデル（すでにResNet-50画像エンコーダの2倍の計算を使用）が、同じテキストのbag-of-wordsエンコーディングを予測するはるかに単純なベースラインよりも3倍遅くImageNetクラスを認識することを学習することを示している。</p>
+
+<p class="original"><strong>Original:</strong> Both these approaches share a key similarity. They try to predict the exact words of the text accompanying each image. This is a difficult task due to the wide variety of descriptions, comments, and related text that co-occur with images. Recent work in contrastive representation learning for images has found that contrastive objectives can learn better representations than their equivalent predictive objective (Tian et al., 2019). Other work has found that although generative models of images can learn high quality image representations, they require over an order of magnitude more compute than contrastive models with the same performance (Chen et al., 2020a). Noting these findings, we explored training a system to solve the potentially easier proxy task of predicting only which text as a whole is paired with which image and not the exact words of that text. Starting with the same bag-of-words encoding baseline, we swapped the predictive objective for a contrastive objective in Figure 2 and observed a further 4x efficiency improvement in the rate of zero-shot transfer to ImageNet.</p>
+
+<p class="translation"><strong>翻訳:</strong> これらのアプローチは両方とも重要な類似点を共有している。それらは各画像に付随するテキストの正確な単語を予測しようとする。これは、画像と共起する多様な説明、コメント、関連テキストのために困難なタスクである。画像の対照的表現学習における最近の研究は、対照的目的関数が同等の予測的目的関数よりも優れた表現を学習できることを見出した（Tian et al., 2019）。他の研究は、画像の生成モデルは高品質の画像表現を学習できるが、同じ性能の対照モデルよりも1桁以上多くの計算を必要とすることを見出した（Chen et al., 2020a）。これらの知見に留意し、我々はテキストの正確な単語ではなく、どのテキストが全体としてどの画像とペアになっているかのみを予測する、潜在的に容易な代理タスクを解くようにシステムを訓練することを探求した。同じbag-of-wordsエンコーディングベースラインから始めて、図2で予測的目的関数を対照的目的関数に置き換え、ImageNetへのゼロショット転移の速度においてさらに4倍の効率改善を観察した。</p>
+
+<p class="original"><strong>Original:</strong> Given a batch of N (image, text) pairs, CLIP is trained to predict which of the N × N possible (image, text) pairings across a batch actually occurred. To do this, CLIP learns a multi-modal embedding space by jointly training an image encoder and text encoder to maximize the cosine similarity of the image and text embeddings of the N real pairs in the batch while minimizing the cosine similarity of the embeddings of the N² − N incorrect pairings. We opti- mize a symmetric cross entropy loss over these similarity scores. In Figure 3 we include pseudocode of the core of an implementation of CLIP. To our knowledge this batch construction technique and objective was first introduced in the area of deep metric learning as the multi-class N-pair loss Sohn (2016), was popularized for contrastive representation learning by Oord et al. (2018) as the InfoNCE loss, and was recently adapted for contrastive (text, image) representation learning in the domain of medical imaging by Zhang et al. (2020).</p>
+
+<p class="translation"><strong>翻訳:</strong> N個の（画像、テキスト）ペアのバッチが与えられたとき、CLIPはバッチ全体にわたるN×Nの可能な（画像、テキスト）ペアリングのうち、実際にどのペアが発生したかを予測するように訓練される。これを行うため、CLIPは画像エンコーダとテキストエンコーダを共同訓練して多モーダル埋め込み空間を学習し、バッチ内のN個の実際のペアの画像とテキストの埋め込みのコサイン類似度を最大化しながら、N² − N個の不正確なペアリングの埋め込みのコサイン類似度を最小化する。我々はこれらの類似度スコアに対して対称クロスエントロピー損失を最適化する。図3にCLIPの実装のコアの擬似コードを含める。我々の知る限り、このバッチ構築手法と目的関数は、深層距離学習の分野で多クラスNペア損失として最初に導入され（Sohn, 2016）、Oordら（2018）によってInfoNCE損失として対照的表現学習のために普及し、最近ではZhangら（2020）によって医療画像の領域で対照的（テキスト、画像）表現学習のために適応された。</p>
+
+<p class="original"><strong>Original:</strong> Due to the large size of our pre-training dataset, over-fitting is not a major concern and the details of training CLIP are simplified compared to the implementation of Zhang et al. (2020). We train CLIP from scratch without initializing the image encoder with ImageNet weights or the text en- coder with pre-trained weights. We remove the non-linear projection between the representation and the contrastive embedding space, a change which was introduced by Bach- man et al. (2019) and popularized by Chen et al. (2020b). We use only a linear projection to map from each encoder's representation to the multi-modal embedding space. We did not notice a difference in training efficiency between the two versions and speculate that non-linear projections may be co-adapted with details of current image only self- supervised representation learning methods. We also re- move the text transformation function tu from Zhang et al. (2020) which samples a single sentence at uniform from the text since many of the (image, text) pairs in CLIP's pre- training dataset are only a single sentence. We also simplify the image transformation function tv. A random square crop from resized images is the only data augmentation used during training. Finally, the temperature parameter which controls the range of the logits in the softmax, τ, is directly optimized during training as a log-parameterized multiplicative scalar to avoid turning as a hyper-parameter.</p>
+
+<p class="translation"><strong>翻訳:</strong> 事前学習データセットのサイズが大きいため、過学習は主要な懸念ではなく、CLIPの訓練の詳細はZhangら（2020）の実装と比較して簡略化されている。我々は、画像エンコーダをImageNetの重みで初期化したり、テキストエンコーダを事前学習済みの重みで初期化したりすることなく、CLIPをゼロから訓練する。表現と対照的埋め込み空間の間の非線形投影を除去する。これはBachmanら（2019）によって導入され、Chenら（2020b）によって普及した変更である。各エンコーダの表現から多モーダル埋め込み空間へのマッピングには線形投影のみを使用する。2つのバージョン間で訓練効率の違いは見られず、非線形投影は現在の画像のみの自己教師あり表現学習手法の詳細と共適応している可能性があると推測する。また、Zhangら（2020）のテキスト変換関数t_u（テキストから単一の文を一様にサンプリングする）も除去する。CLIPの事前学習データセットの多くの（画像、テキスト）ペアは単一の文のみであるからである。画像変換関数t_vも簡略化する。リサイズされた画像からのランダムな正方形クロップが訓練中に使用される唯一のデータ拡張である。最後に、ソフトマックスにおけるロジットの範囲を制御する温度パラメータτは、ハイパーパラメータとすることを避けるため、対数パラメータ化された乗算スカラーとして訓練中に直接最適化される。</p>
+
+<div class="code-block">
+<pre>
+# image_encoder - ResNet or Vision Transformer
+# text_encoder  - CBOW or Text Transformer
+# I[n, h, w, c] - minibatch of aligned images
+# T[n, l]       - minibatch of aligned texts
+# W_i[d_i, d_e] - learned proj of image to embed
+# W_t[d_t, d_e] - learned proj of text to embed
+# t             - learned temperature parameter
+# extract feature representations of each modality
+I_f = image_encoder(I) #[n, d_i]
+T_f = text_encoder(T)  #[n, d_t]
+# joint multimodal embedding [n, d_e]
+I_e = l2_normalize(np.dot(I_f, W_i), axis=1)
+T_e = l2_normalize(np.dot(T_f, W_t), axis=1)
+# scaled pairwise cosine similarities [n, n]
+logits = np.dot(I_e, T_e.T) * np.exp(t)
+# symmetric loss function
+labels = np.arange(n)
+loss_i = cross_entropy_loss(logits, labels, axis=0)
+loss_t = cross_entropy_loss(logits, labels, axis=1)
+loss   = (loss_i + loss_t)/2
+</pre>
+</div>
+<div class="figure-ref">図3: CLIPの実装のコアのためのNumpy風擬似コード。</div>
+
+<h3 id="s24">2.4 モデルの選択とスケーリング</h3>
+
+<p class="original"><strong>Original:</strong> We consider two different architectures for the image encoder. For the first, we use ResNet-50 (He et al., 2016a) as the base architecture for the image encoder due to its widespread adoption and proven performance. We make several modifications to the original version using the ResNet-D improvements from He et al. (2019) and the antialiased rect-2 blur pooling from Zhang (2019). We also replace the global average pooling layer with an attention pooling mechanism. The attention pooling is implemented as a single layer of "transformer-style" multi-head QKV attention where the query is conditioned on the global average-pooled representation of the image. For the second architecture, we experiment with the recently introduced Vision Transformer (ViT) (Dosovitskiy et al., 2020). We closely follow their implementation with only the minor modification of adding an additional layer normalization to the combined patch and position embeddings before the transformer and use a slightly different initialization scheme.</p>
+
+<p class="translation"><strong>翻訳:</strong> 画像エンコーダとして2つの異なるアーキテクチャを検討する。第一に、広く採用され実証済みの性能を持つため、ResNet-50（He et al., 2016a）を画像エンコーダのベースアーキテクチャとして使用する。Heら（2019）のResNet-D改良とZhang（2019）のアンチエイリアスrect-2ブラープーリングを用いて、元のバージョンにいくつかの変更を加える。また、グローバル平均プーリング層をアテンションプーリング機構に置き換える。アテンションプーリングは、クエリが画像のグローバル平均プール表現に条件付けされた、単一層の「トランスフォーマー風」マルチヘッドQKVアテンションとして実装される。第二のアーキテクチャとして、最近導入されたVision Transformer（ViT）（Dosovitskiy et al., 2020）を実験する。トランスフォーマーの前に結合されたパッチおよび位置埋め込みに追加の層正規化を加えるという小さな変更のみで、彼らの実装に密接に従い、わずかに異なる初期化スキームを使用する。</p>
+
+<p class="original"><strong>Original:</strong> The text encoder is a Transformer (Vaswani et al., 2017) with the architecture modifications described in Radford et al. (2019). As a base size we use a 63M-parameter 12-layer 512-wide model with 8 attention heads. The transformer operates on a lower-cased byte pair encoding (BPE) representation of the text with a 49,152 vocab size (Sennrich et al., 2015). For computational efficiency, the max sequence length was capped at 76. The text sequence is bracketed with [SOS] and [EOS] tokens and the activations of the highest layer of the transformer at the [EOS] token are treated as the feature representation of the text which is layer normalized and then linearly projected into the multi-modal embedding space. Masked self-attention was used in the text encoder to preserve the ability to initialize with a pre-trained language model or add language modeling as an auxiliary objective, though exploration of this is left as future work.</p>
+
+<p class="translation"><strong>翻訳:</strong> テキストエンコーダはTransformer（Vaswani et al., 2017）であり、Radfordら（2019）で記述されたアーキテクチャ変更を加えている。ベースサイズとして、63Mパラメータの12層512幅モデル（8アテンションヘッド）を使用する。トランスフォーマーは、49,152語彙サイズのテキストの小文字化されたバイトペアエンコーディング（BPE）表現上で動作する（Sennrich et al., 2015）。計算効率のため、最大シーケンス長は76に制限された。テキストシーケンスは[SOS]および[EOS]トークンで囲まれ、[EOS]トークンにおけるトランスフォーマーの最上層の活性化がテキストの特徴表現として扱われ、層正規化された後に多モーダル埋め込み空間に線形投影される。マスク付き自己アテンションがテキストエンコーダで使用され、事前学習済み言語モデルで初期化する能力や補助目的関数として言語モデリングを追加する能力を保持したが、この探求は今後の課題として残されている。</p>
+
+<p class="original"><strong>Original:</strong> While previous computer vision research has often scaled models by increasing the width (Mahajan et al., 2018) or depth (He et al., 2016a) in isolation, for the ResNet image encoders we adapt the approach of Tan &amp; Le (2019) which found that allocating additional compute across all of width, depth, and resolution outperforms only allocating it to only one dimension of the model. While Tan &amp; Le (2019) tune the ratio of compute allocated to each dimension for their EfficientNet architecture, we use a simple baseline of allocating additional compute equally to increasing the width, depth, and resolution of the model. For the text encoder, we only scale the width of the model to be proportional to the calculated increase in width of the ResNet and do not scale the depth at all, as we found CLIP's performance to be less sensitive to the capacity of the text encoder.</p>
+
+<p class="translation"><strong>翻訳:</strong> 以前のコンピュータビジョン研究は、幅（Mahajan et al., 2018）または深さ（He et al., 2016a）を単独で増加させてモデルをスケールすることが多かったが、ResNet画像エンコーダではTan &amp; Le（2019）のアプローチを適応する。彼らは、幅、深さ、解像度のすべてにわたって追加の計算を割り当てることが、モデルの1つの次元のみに割り当てるよりも優れていることを見出した。Tan &amp; Le（2019）はEfficientNetアーキテクチャのために各次元に割り当てる計算の比率を調整しているが、我々はモデルの幅、深さ、解像度の増加に等しく追加の計算を割り当てる単純なベースラインを使用する。テキストエンコーダについては、ResNetの計算された幅の増加に比例するようにモデルの幅のみをスケールし、深さは全くスケールしない。CLIPの性能はテキストエンコーダの容量に対してそれほど敏感でないことを見出したからである。</p>
+
+<h3 id="s25">2.5 訓練</h3>
+
+<p class="original"><strong>Original:</strong> We train a series of 5 ResNets and 3 Vision Transformers. For the ResNets we train a ResNet-50, a ResNet-101, and then 3 more which follow EfficientNet-style model scaling and use approximately 4x, 16x, and 64x the compute of a ResNet-50. They are denoted as RN50x4, RN50x16, and RN50x64 respectively. For the Vision Transformers we train a ViT-B/32, a ViT-B/16, and a ViT-L/14. We train all models for 32 epochs. We use the Adam optimizer (Kingma &amp; Ba, 2014) with decoupled weight decay regularization (Loshchilov &amp; Hutter, 2017) applied to all weights that are not gains or biases, and decay the learning rate using a cosine schedule (Loshchilov &amp; Hutter, 2016). Initial hyper-parameters were set using a combination of grid searches, random search, and manual tuning on the baseline ResNet-50 model when trained for 1 epoch. Hyper-parameters were then adapted heuristically for larger models due to computational constraints. The learnable temperature parameter τ was initialized to the equivalent of 0.07 from (Wu et al., 2018) and clipped to prevent scaling the logits by more than 100 which we found necessary to prevent training instability. We use a very large minibatch size of 32,768. Mixed-precision (Micikevicius et al., 2017) was used to accelerate training and save memory. To save additional memory, gradient checkpointing (Griewank &amp; Walther, 2000; Chen et al., 2016), half-precision Adam statistics (Dhariwal et al., 2020), and half-precision stochastically rounded text encoder weights were used. The calculation of embedding similarities was also sharded with individual GPUs computing only the subset of the pairwise similarities necessary for their local batch of embeddings. The largest ResNet model, RN50x64, took 18 days to train on 592 V100 GPUs while the largest Vision Transformer took 12 days on 256 V100 GPUs. For the ViT-L/14 we also pre-train at a higher 336 pixel resolution for one additional epoch to boost performance similar to FixRes (Touvron et al., 2019). We denote this model as ViT-L/14@336px. Unless otherwise specified, all results reported in this paper as "CLIP" uses this model which we found to perform best.</p>
+
+<p class="translation"><strong>翻訳:</strong> 我々は5つのResNetと3つのVision Transformerのシリーズを訓練する。ResNetについては、ResNet-50、ResNet-101、そしてEfficientNetスタイルのモデルスケーリングに従い、ResNet-50の約4倍、16倍、64倍の計算を使用するさらに3つを訓練する。それらはそれぞれRN50x4、RN50x16、RN50x64と表記される。Vision Transformerについては、ViT-B/32、ViT-B/16、ViT-L/14を訓練する。すべてのモデルを32エポック訓練する。Adamオプティマイザ（Kingma &amp; Ba, 2014）を、ゲインやバイアスでないすべての重みに適用される分離重み減衰正則化（Loshchilov &amp; Hutter, 2017）とともに使用し、コサインスケジュール（Loshchilov &amp; Hutter, 2016）を用いて学習率を減衰させる。初期ハイパーパラメータは、ベースラインのResNet-50モデルを1エポック訓練した際のグリッドサーチ、ランダムサーチ、手動チューニングの組み合わせを用いて設定された。その後、計算上の制約のため、ハイパーパラメータはより大きなモデル向けにヒューリスティックに適応された。学習可能な温度パラメータτは、(Wu et al., 2018)の0.07に相当する値で初期化され、ロジットを100倍以上にスケールするのを防ぐためにクリップされた。これは訓練の不安定性を防ぐために必要であることが分かった。32,768という非常に大きなミニバッチサイズを使用する。混合精度（Micikevicius et al., 2017）を使用して訓練を加速しメモリを節約した。さらにメモリを節約するため、勾配チェックポインティング（Griewank &amp; Walther, 2000; Chen et al., 2016）、半精度Adam統計（Dhariwal et al., 2020）、および半精度確率的丸めテキストエンコーダ重みが使用された。埋め込み類似度の計算もシャードされ、個々のGPUはローカルバッチの埋め込みに必要なペアワイズ類似度のサブセットのみを計算した。最大のResNetモデルRN50x64は592台のV100 GPUで訓練に18日を要し、最大のVision Transformerは256台のV100 GPUで12日を要した。ViT-L/14については、FixRes（Touvron et al., 2019）と同様に性能を向上させるため、336ピクセルのより高い解像度で1エポック追加事前学習も行った。このモデルをViT-L/14@336pxと表記する。特に明記しない限り、本論文で「CLIP」として報告されるすべての結果は、最も性能が良いことを見出したこのモデルを使用している。</p>
+</div>
+
+<!-- ============================================ -->
+<!-- 3. 実験 -->
+<!-- ============================================ -->
+<div class="section-block" id="experiments">
+<h2>3. 実験</h2>
+
+<h3 id="s31">3.1 ゼロショット転移</h3>
+
+<h4>3.1.1 動機</h4>
+
+<p class="original"><strong>Original:</strong> In computer vision, zero-shot learning usually refers to the study of generalizing to unseen object categories in image classification (Lampert et al., 2009). We instead use the term in a broader sense and study generalization to unseen datasets. We motivate this as a proxy for performing unseen tasks, as aspired to in the zero-data learning paper of Larochelle et al. (2008). While much research in the field of unsupervised learning focuses on the representation learning capabilities of machine learning systems, we motivate studying zero-shot transfer as a way of measuring the task-learning capabilities of machine learning systems. In this view, a dataset evaluates performance on a task on a specific distribution. However, many popular computer vision datasets were created by the research community primarily as benchmarks to guide the development of generic image classification methods rather than measuring performance on a specific task. While it is reasonable to say that the SVHN dataset measures the task of street number transcription on the distribution of Google Street View photos, it is unclear what "real" task the CIFAR-10 dataset measures. It is clear, however, what distribution CIFAR-10 is drawn from - TinyImages (Torralba et al., 2008). On these kinds of datasets, zero-shot transfer is more an evaluation of CLIP's robustness to distribution shift and domain generalization rather than task generalization. Please see Section 3.3 for analysis focused on this.</p>
+
+<p class="translation"><strong>翻訳:</strong> コンピュータビジョンにおいて、ゼロショット学習は通常、画像分類における未見の物体カテゴリへの汎化の研究を指す（Lampert et al., 2009）。我々は代わりにこの用語をより広い意味で使用し、未見のデータセットへの汎化を研究する。これを、Larochelleら（2008）のゼロデータ学習論文で目指されたように、未見のタスクを実行するための代理として動機付ける。教師なし学習の分野の多くの研究は機械学習システムの表現学習能力に焦点を当てているが、我々はゼロショット転移の研究を機械学習システムのタスク学習能力を測定する方法として動機付ける。この見方では、データセットは特定の分布上のタスクでの性能を評価する。しかし、多くの一般的なコンピュータビジョンデータセットは、特定のタスクでの性能を測定するというよりも、汎用画像分類手法の開発を導くためのベンチマークとして研究コミュニティによって主に作成された。SVHNデータセットがGoogle Street View写真の分布上で通りの番号転記のタスクを測定すると言うのは妥当だが、CIFAR-10データセットがどのような「現実の」タスクを測定しているかは不明確である。しかし、CIFAR-10がどの分布から抽出されたかは明確である - TinyImages（Torralba et al., 2008）である。この種のデータセットでは、ゼロショット転移はタスク汎化というよりも、むしろCLIPの分布シフトへの頑健性とドメイン汎化の評価である。これに焦点を当てた分析については3.3節を参照されたい。</p>
+
+<p class="original"><strong>Original:</strong> To our knowledge, Visual N-Grams (Li et al., 2017) first studied zero-shot transfer to existing image classification datasets in the manner described above. It is also the only other work we are aware of that has studied zero-shot transfer to standard image classification datasets using a generically pre-trained model and serves as the best reference point for contextualizing CLIP. Their approach learns the parameters of a dictionary of 142,806 visual n-grams (spanning 1- to 5- grams) and optimizes these n-grams using a differential version of Jelinek-Mercer smoothing to maximize the probability of all text n-grams for a given image. In order to perform zero-shot transfer, they first convert the text of each of the dataset's class names into its n-gram representation and then compute its probability according to their model, predicting the one with the highest score.</p>
+
+<p class="translation"><strong>翻訳:</strong> 我々の知る限り、Visual N-Grams（Li et al., 2017）が上記の方法で既存の画像分類データセットへのゼロショット転移を最初に研究した。また、一般的に事前学習されたモデルを使用して標準的な画像分類データセットへのゼロショット転移を研究した唯一の他の研究であり、CLIPを文脈化するための最良の参照点として機能する。彼らのアプローチは、142,806の視覚n-gram（1-gramから5-gramにわたる）の辞書のパラメータを学習し、与えられた画像に対するすべてのテキストn-gramの確率を最大化するために、Jelinek-Mercer平滑化の微分版を使用してこれらのn-gramを最適化する。ゼロショット転移を実行するために、彼らはまずデータセットの各クラス名のテキストをそのn-gram表現に変換し、次に彼らのモデルに従ってその確率を計算し、最高スコアのものを予測する。</p>
+
+<p class="original"><strong>Original:</strong> Our focus on studying zero-shot transfer as an evaluation of task learning is inspired by work demonstrating task learning in the field of NLP. To our knowledge Liu et al. (2018) first identified task learning as an "unexpected side-effect" when a language model trained to generate Wikipedia articles learned to reliably transliterate names between languages. While GPT-1 (Radford et al., 2018) focused on pre-training as a transfer learning method to improve supervised fine-tuning, it also included an ablation study demonstrating that the performance of four heuristic zero-shot transfer methods improved steadily over the course of pre-training, without any supervised adaption. This analysis served as the basis for GPT-2 (Radford et al., 2019) which focused exclusively on studying the task-learning capabilities of language models via zero-shot transfer.</p>
+
+<p class="translation"><strong>翻訳:</strong> タスク学習の評価としてゼロショット転移を研究することへの我々の焦点は、NLPの分野でタスク学習を実証した研究に触発されている。我々の知る限り、Liuら（2018）は、Wikipediaの記事を生成するように訓練された言語モデルが言語間で名前を確実に転写することを学習したとき、タスク学習を「予期せぬ副産物」として最初に同定した。GPT-1（Radford et al., 2018）は教師ありファインチューニングを改善するための転移学習手法としての事前学習に焦点を当てたが、教師あり適応なしに4つのヒューリスティックなゼロショット転移手法の性能が事前学習の過程で着実に向上することを実証するアブレーション研究も含んでいた。この分析は、ゼロショット転移による言語モデルのタスク学習能力の研究に専念したGPT-2（Radford et al., 2019）の基礎となった。</p>
+
+<h4>3.1.2 ゼロショット転移へのCLIPの使用</h4>
+
+<p class="original"><strong>Original:</strong> CLIP is pre-trained to predict if an image and a text snippet are paired together in its dataset. To perform zero-shot classification, we reuse this capability. For each dataset, we use the names of all the classes in the dataset as the set of potential text pairings and predict the most probable (image, text) pair according to CLIP. In a bit more detail, we first compute the feature embedding of the image and the feature embedding of the set of possible texts by their respective encoders. The cosine similarity of these embeddings is then calculated, scaled by a temperature parameter τ, and normalized into a probability distribution via a softmax. Note that this prediction layer is a multinomial logistic regression classifier with L2-normalized inputs, L2-normalized weights, no bias, and temperature scaling. When interpreted this way, the image encoder is the computer vision backbone which computes a feature representation for the image and the text encoder is a hypernetwork (Ha et al., 2016) which generates the weights of a linear classifier based on the text specifying the visual concepts that the classes represent. Lei Ba et al. (2015) first introduced a zero-shot image classifier of this form while the idea of generating a classifier from natural language dates back to at least Elhoseiny et al. (2013). Continuing with this interpretation, every step of CLIP pre-training can be viewed as optimizing the performance of a randomly created proxy to a computer vision dataset which contains 1 example per class and has 32,768 total classes defined via natural language descriptions. For zero-shot evaluation, we cache the zero-shot classifier once it has been computed by the text encoder and reuse it for all subsequent predictions. This allows the cost of generating it to be amortized across all the predictions in a dataset.</p>
+
+<p class="translation"><strong>翻訳:</strong> CLIPは、画像とテキストの断片がデータセット内でペアになっているかどうかを予測するように事前学習される。ゼロショット分類を実行するために、この能力を再利用する。各データセットについて、データセット内のすべてのクラスの名前を潜在的なテキストペアリングの集合として使用し、CLIPに従って最も確率の高い（画像、テキスト）ペアを予測する。もう少し詳しく説明すると、まず各エンコーダによって画像の特徴埋め込みと可能なテキストの集合の特徴埋め込みを計算する。次にこれらの埋め込みのコサイン類似度が計算され、温度パラメータτでスケールされ、ソフトマックスを介して確率分布に正規化される。この予測層は、L2正規化された入力、L2正規化された重み、バイアスなし、温度スケーリングを持つ多項ロジスティック回帰分類器であることに注意されたい。このように解釈すると、画像エンコーダは画像の特徴表現を計算するコンピュータビジョンバックボーンであり、テキストエンコーダは、クラスが表す視覚概念を指定するテキストに基づいて線形分類器の重みを生成するハイパーネットワーク（Ha et al., 2016）である。Lei Baら（2015）がこの形式のゼロショット画像分類器を最初に導入し、自然言語から分類器を生成するというアイデアは少なくともElhoseinyら（2013）に遡る。この解釈を続けると、CLIP事前学習のすべてのステップは、クラスごとに1つの例を持ち、自然言語の記述によって定義された32,768の総クラスを持つコンピュータビジョンデータセットへのランダムに作成された代理の性能を最適化することとして見ることができる。ゼロショット評価では、ゼロショット分類器がテキストエンコーダによって計算されたらキャッシュし、後続のすべての予測に再利用する。これにより、生成のコストをデータセット内のすべての予測にわたって償却できる。</p>
+
+<h4>3.1.3 Visual N-Gramsとの初期比較</h4>
+
+<p class="original"><strong>Original:</strong> In Table 1 we compare Visual N-Grams to CLIP. The best CLIP model improves accuracy on ImageNet from a proof of concept 11.5% to 76.2% and matches the performance of the original ResNet-50 despite using none of the 1.28 million crowd-labeled training examples available for this dataset. Additionally, the top-5 accuracy of CLIP models are noticeably higher than their top-1, and this model has a 95% top-5 accuracy, matching Inception-V4 (Szegedy et al., 2016). The ability to match the performance of a strong, fully supervised baselines in a zero-shot setting suggests CLIP is a significant step towards flexible and practical zero-shot computer vision classifiers.</p>
+
+<p class="translation"><strong>翻訳:</strong> 表1でVisual N-GramsとCLIPを比較する。最良のCLIPモデルはImageNet上の精度を概念実証の11.5%から76.2%に改善し、このデータセットで利用可能な128万のクラウドソースラベル付き訓練例を一切使用していないにもかかわらず、元のResNet-50の性能に匹敵する。さらに、CLIPモデルのトップ5精度はトップ1精度よりも著しく高く、このモデルは95%のトップ5精度を持ち、Inception-V4（Szegedy et al., 2016）に匹敵する。ゼロショット設定で強力な完全教師ありベースラインの性能に匹敵する能力は、CLIPが柔軟で実用的なゼロショットコンピュータビジョン分類器への重要な一歩であることを示唆している。</p>
+
+<div class="table-ref">表1: CLIPと以前のゼロショット転移画像分類結果の比較。CLIPは3つのデータセットすべてで性能を大幅に改善する。この改善はVisual N-Grams（Li et al., 2017）の開発以来4年間の多くの違いを反映している。</div>
+
+<p class="original"><strong>Original:</strong> As mentioned above, the comparison to Visual N-Grams is meant for contextualizing the performance of CLIP and should not be interpreted as a direct methods comparison between CLIP and Visual N-Grams as many performance relevant differences between the two systems were not controlled for. For instance, we train on a dataset that is 10x larger, use a vision model that requires nearly 100x more compute per prediction, likely used over 1000x their training compute, and use a transformer-based model which did not exist when Visual N-Grams was published. As a closer comparison, we trained a CLIP ResNet-50 on the same YFCC100M dataset that Visual N-Grams was trained on and found it matched their reported ImageNet performance within a V100 GPU day. This baseline was also trained from scratch instead of being initialized from pre-trained ImageNet weights as in Visual N-Grams.</p>
+
+<p class="translation"><strong>翻訳:</strong> 上記のように、Visual N-Gramsとの比較はCLIPの性能を文脈化するためのものであり、2つのシステム間の性能に関連する多くの違いが制御されていないため、CLIPとVisual N-Gramsの直接的な手法比較として解釈されるべきではない。例えば、我々は10倍大きなデータセットで訓練し、1回の予測にほぼ100倍の計算を必要とするビジョンモデルを使用し、おそらく彼らの訓練計算の1000倍以上を使用し、Visual N-Gramsが発表された時には存在しなかったトランスフォーマーベースのモデルを使用している。より近い比較として、Visual N-Gramsが訓練されたのと同じYFCC100MデータセットでCLIP ResNet-50を訓練し、V100 GPU 1日以内で彼らが報告したImageNet性能に匹敵することを見出した。このベースラインもVisual N-Gramsのように事前学習済みのImageNet重みから初期化されるのではなく、ゼロから訓練された。</p>
+
+<p class="original"><strong>Original:</strong> CLIP also outperforms Visual N-Grams on the other 2 reported datasets. On aYahoo, CLIP achieves a 95% reduction in the number of errors, and on SUN, CLIP more than doubles the accuracy of Visual N-Grams. To conduct a more comprehensive analysis and stress test, we implement a much larger evaluation suite detailed in Appendix A. In total we expand from the 3 datasets reported in Visual N-Grams to include over 30 datasets and compare to over 50 existing computer vision systems to contextualize results.</p>
+
+<p class="translation"><strong>翻訳:</strong> CLIPは報告されている他の2つのデータセットでもVisual N-Gramsを上回る。aYahooでは、CLIPはエラー数を95%削減し、SUNではCLIPはVisual N-Gramsの精度を2倍以上にする。より包括的な分析とストレステストを行うため、付録Aで詳述するはるかに大きな評価スイートを実装する。合計で、Visual N-Gramsで報告された3つのデータセットから30以上のデータセットを含むように拡大し、結果を文脈化するために50以上の既存のコンピュータビジョンシステムと比較する。</p>
+
+<h4>3.1.4 プロンプトエンジニアリングとアンサンブル</h4>
+
+<p class="original"><strong>Original:</strong> Most standard image classification datasets treat the information naming or describing classes which enables natural language based zero-shot transfer as an afterthought. The vast majority of datasets annotate images with just a numeric id of the label and contain a file mapping these ids back to their names in English. Some datasets, such as Flowers102 and GTSRB, don't appear to include this mapping at all in their released versions preventing zero-shot transfer entirely. For many datasets, we observed these labels may be chosen somewhat haphazardly and do not anticipate issues related to zero-shot transfer which relies on task description in order to transfer successfully.</p>
+
+<p class="translation"><strong>翻訳:</strong> ほとんどの標準的な画像分類データセットは、自然言語ベースのゼロショット転移を可能にするクラスを命名または記述する情報を後付けとして扱っている。大多数のデータセットは画像にラベルの数値IDのみを注釈付けし、これらのIDを英語の名前にマッピングするファイルを含んでいる。Flowers102やGTSRBのようないくつかのデータセットは、リリース版にこのマッピングを全く含んでいないようで、ゼロショット転移を完全に妨げている。多くのデータセットについて、これらのラベルはやや場当たり的に選択されている可能性があり、転移を成功させるためにタスク記述に依存するゼロショット転移に関連する問題を予期していないことを観察した。</p>
+
+<div class="figure-ref">図4: プロンプトエンジニアリングとアンサンブルはゼロショット性能を改善する。文脈なしのクラス名を使用するベースラインと比較して、プロンプトエンジニアリングとアンサンブルは36のデータセット全体で平均してほぼ5ポイントゼロショット分類性能を向上させる。この改善は、ベースラインのゼロショット手法で4倍の計算を使用するのと同じ利得だが、多くの予測にわたって償却すると「無料」である。</div>
+
+<p class="original"><strong>Original:</strong> A common issue is polysemy. When the name of a class is the only information provided to CLIP's text encoder it is unable to differentiate which word sense is meant due to the lack of context. In some cases multiple meanings of the same word might be included as different classes in the same dataset! This happens in ImageNet which contains both construction cranes and cranes that fly. Another example is found in classes of the Oxford-IIIT Pet dataset where the word boxer is, from context, clearly referring to a breed of dog, but to a text encoder lacking context could just as likely refer to a type of athlete.</p>
+
+<p class="translation"><strong>翻訳:</strong> 一般的な問題は多義性である。クラスの名前がCLIPのテキストエンコーダに提供される唯一の情報である場合、文脈の欠如のためにどの語義が意図されているかを区別できない。場合によっては、同じ単語の複数の意味が同じデータセット内の異なるクラスとして含まれていることさえある！これは、建設用クレーンと飛ぶツルの両方を含むImageNetで起こっている。別の例はOxford-IIIT Petデータセットのクラスに見られ、boxerという単語は文脈から明らかに犬の品種を指しているが、文脈を欠くテキストエンコーダにはアスリートの一種を指す可能性も同様にある。</p>
+
+<p class="original"><strong>Original:</strong> Another issue we encountered is that it's relatively rare in our pre-training dataset for the text paired with the image to be just a single word. Usually the text is a full sentence describing the image in some way. To help bridge this distribution gap, we found that using the prompt template "A photo of a {label}." to be a good default that helps specify the text is about the content of the image. This often improves performance over the baseline of using only the label text. For instance, just using this prompt improves accuracy on ImageNet by 1.3%.</p>
+
+<p class="translation"><strong>翻訳:</strong> 我々が遭遇した別の問題は、事前学習データセットでは画像とペアになったテキストが単一の単語であることは比較的稀であるということである。通常、テキストは何らかの形で画像を記述する完全な文である。この分布ギャップを埋めるため、「A photo of a {label}」というプロンプトテンプレートを使用することが、テキストが画像の内容についてであることを指定するのに役立つ良いデフォルトであることを見出した。これはラベルテキストのみを使用するベースラインよりも性能をしばしば改善する。例えば、このプロンプトを使用するだけでImageNetの精度が1.3%向上する。</p>
+
+<p class="original"><strong>Original:</strong> Similar to the "prompt engineering" discussion around GPT-3 (Brown et al., 2020; Gao et al., 2020), we have also observed that zero-shot performance can be significantly improved by customizing the prompt text to each task. A few, non exhaustive, examples follow. We found on several fine-grained image classification datasets that it helped to specify the category. For example on Oxford-IIIT Pets, using "A photo of a {label}, a type of pet." to help provide context worked well. Likewise, on Food101 specifying a type of food and on FGVC Aircraft a type of aircraft helped too. For OCR datasets, we found that putting quotes around the text or number to be recognized improved performance. Finally, we found that on satellite image classification datasets it helped to specify that the images were of this form and we use variants of "a satellite photo of a {label}.".</p>
+
+<p class="translation"><strong>翻訳:</strong> GPT-3に関する「プロンプトエンジニアリング」の議論（Brown et al., 2020; Gao et al., 2020）と同様に、プロンプトテキストを各タスクにカスタマイズすることでゼロショット性能を大幅に改善できることも観察した。いくつかの非網羅的な例を以下に示す。いくつかの細粒度画像分類データセットでは、カテゴリを指定することが役立つことを見出した。例えばOxford-IIIT Petsでは、「A photo of a {label}, a type of pet」を使用して文脈を提供することがよく機能した。同様に、Food101では食べ物の種類を指定し、FGVC Aircraftでは航空機の種類を指定することも役立った。OCRデータセットでは、認識すべきテキストや数字を引用符で囲むことで性能が向上することを見出した。最後に、衛星画像分類データセットでは、画像がこの形式であることを指定することが役立つことを見出し、「a satellite photo of a {label}」の変種を使用している。</p>
+
+<p class="original"><strong>Original:</strong> We also experimented with ensembling over multiple zero-shot classifiers as another way of improving performance. These classifiers are computed by using different context prompts such as "A photo of a big {label}" and "A photo of a small {label}". We construct the ensemble over the embedding space instead of probability space. This allows us to cache a single set of averaged text embeddings so that the compute cost of the ensemble is the same as using a single classifier when amortized over many predictions. We've observed ensembling across many generated zero-shot classifiers to reliably improve performance and use it for the majority of datasets. On ImageNet, we ensemble 80 different context prompts and this improves performance by an additional 3.5% over the single default prompt discussed above. When considered together, prompt engineering and ensembling improve ImageNet accuracy by almost 5%. In Figure 4 we visualize how prompt engineering and ensembling change the performance of a set of CLIP models compared to the contextless baseline approach of directly embedding the class name as done in Li et al. (2017).</p>
+
+<p class="translation"><strong>翻訳:</strong> また、性能を改善する別の方法として、複数のゼロショット分類器にわたるアンサンブルを実験した。これらの分類器は、「A photo of a big {label}」や「A photo of a small {label}」のような異なる文脈プロンプトを使用して計算される。確率空間ではなく埋め込み空間上でアンサンブルを構築する。これにより、平均化されたテキスト埋め込みの単一セットをキャッシュできるため、アンサンブルの計算コストは、多くの予測にわたって償却すると単一の分類器を使用するのと同じになる。生成された多くのゼロショット分類器にわたるアンサンブルが性能を確実に改善することを観察し、大多数のデータセットに使用している。ImageNetでは、80の異なる文脈プロンプトをアンサンブルし、これにより上記の単一のデフォルトプロンプトに対してさらに3.5%性能が向上する。合わせて考えると、プロンプトエンジニアリングとアンサンブルはImageNetの精度をほぼ5%改善する。図4では、Liら（2017）で行われたようにクラス名を直接埋め込む文脈なしのベースラインアプローチと比較して、プロンプトエンジニアリングとアンサンブルが一連のCLIPモデルの性能をどのように変化させるかを可視化している。</p>
+
+<h4>3.1.5 ゼロショットCLIP性能の分析</h4>
+
+<p class="original"><strong>Original:</strong> Since task-agnostic zero-shot classifiers for computer vision have been understudied, CLIP provides a promising opportunity to gain a better understanding of this type of model. In this section, we conduct a study of various properties of CLIP's zero-shot classifiers. As a first question, we look simply at how well zero-shot classifiers perform. To contextualize this, we compare to the performance of a simple off-the-shelf baseline: fitting a fully supervised, regularized, logistic regression classifier on the features of the canonical ResNet-50. In Figure 5 we show this comparison across 27 datasets. Please see Appendix A for details of datasets and setup.</p>
+
+<p class="translation"><strong>翻訳:</strong> コンピュータビジョン用のタスク非依存ゼロショット分類器はあまり研究されてこなかったため、CLIPはこの種のモデルのより良い理解を得るための有望な機会を提供する。この節では、CLIPのゼロショット分類器の様々な特性の研究を行う。最初の質問として、ゼロショット分類器がどの程度性能を発揮するかを単純に見る。これを文脈化するため、単純な既製のベースラインの性能と比較する：標準的なResNet-50の特徴上で完全教師ありの正則化ロジスティック回帰分類器をフィッティングする。図5では27のデータセットにわたるこの比較を示す。データセットとセットアップの詳細は付録Aを参照されたい。</p>
+
+<div class="figure-ref">図5: ゼロショットCLIPは完全教師ありベースラインと競争力がある。27のデータセット評価スイート全体で、ゼロショットCLIP分類器はImageNetを含む16のデータセットでResNet-50特徴上でフィッティングされた完全教師あり線形分類器を上回る。</div>
+
+<p class="original"><strong>Original:</strong> Zero-shot CLIP outperforms this baseline slightly more often than not and wins on 16 of the 27 datasets. Looking at individual datasets reveals some interesting behavior. The dataset zero-shot CLIP improves by the most is STL10, a dataset designed to encourage efficient learning by providing only a limited number of labeled examples. Zero-shot CLIP, without using any training examples, achieves 99.3% on this dataset which appears to be a new state of the art. On fine-grained classification tasks, we observe a wide spread in performance. On two of these datasets, Stanford Cars and Food101, zero-shot CLIP outperforms logistic regression on ResNet-50 features by over 20% while on two others, Flowers102 and FGVCAircraft, zero-shot CLIP underperforms by over 10%. On OxfordPets and Birdsnap, performance is much closer. We suspect these difference are primarily due to varying amounts of per-task supervision between WIT and ImageNet. On "general" object classification datasets such as ImageNet, CIFAR10, and PascalVOC2007 performance is relatively similar with a slight advantage for zero-shot CLIP. Zero-shot CLIP significantly outperforms a ResNet-50 on two datasets measuring action recognition in videos. On Kinetics700, CLIP outperforms a ResNet-50 by 14.5%. Zero-shot CLIP also outperforms a ResNet-50's features by 7.7% on UCF101. We speculate this is due to natural language providing wider supervision for visual concepts involving verbs, compared to the noun-centric object supervision in ImageNet.</p>
+
+<p class="translation"><strong>翻訳:</strong> ゼロショットCLIPはこのベースラインをわずかに上回ることが多く、27のデータセットのうち16で勝利している。個々のデータセットを見ると、いくつか興味深い振る舞いが明らかになる。ゼロショットCLIPが最も改善するデータセットはSTL10であり、限られた数のラベル付き例のみを提供することで効率的な学習を促すように設計されたデータセットである。ゼロショットCLIPは、いかなる訓練例も使用せずに、このデータセットで99.3%を達成し、これは新しい最先端のようである。細粒度分類タスクでは、性能の広い分布を観察する。これらのデータセットのうち2つ、Stanford CarsとFood101では、ゼロショットCLIPはResNet-50特徴上のロジスティック回帰を20%以上上回る一方、他の2つ、Flowers102とFGVCAircraftでは、ゼロショットCLIPは10%以上下回る。OxfordPetsとBirdsnapでは、性能ははるかに近い。我々はこれらの違いが主にWITとImageNetの間のタスクごとの教師信号の量の違いによるものと推測する。ImageNet、CIFAR10、PascalVOC2007のような「一般的な」物体分類データセットでは、性能は比較的類似しており、ゼロショットCLIPにわずかな優位性がある。ゼロショットCLIPは、動画における行動認識を測定する2つのデータセットでResNet-50を有意に上回る。Kinetics700では、CLIPはResNet-50を14.5%上回る。ゼロショットCLIPはUCF101でもResNet-50の特徴を7.7%上回る。これは、ImageNetの名詞中心の物体教師信号と比較して、自然言語が動詞を含む視覚概念に対してより広い教師信号を提供するためであると推測する。</p>
+
+<p class="original"><strong>Original:</strong> Looking at where zero-shot CLIP notably underperforms, we see that zero-shot CLIP is quite weak on several specialized, complex, or abstract tasks such as satellite image classification (EuroSAT and RESISC45), lymph node tumor detection (PatchCamelyon), counting objects in synthetic scenes (CLEVRCounts), self-driving related tasks such as German traffic sign recognition (GTSRB), recognizing distance to the nearest car (KITTI Distance). These results highlight the poor capability of zero-shot CLIP on more complex tasks. By contrast, non-expert humans can robustly perform several of these tasks, such as counting, satellite image classification, and traffic sign recognition, suggesting significant room for improvement. However, we caution that it is unclear whether measuring zero-shot transfer, as opposed to few-shot transfer, is a meaningful evaluation for difficult tasks that a learner has no prior experience with, such as lymph node tumor classification for almost all humans (and possibly CLIP).</p>
+
+<p class="translation"><strong>翻訳:</strong> ゼロショットCLIPが著しく劣る箇所を見ると、ゼロショットCLIPは、衛星画像分類（EuroSATおよびRESISC45）、リンパ節腫瘍検出（PatchCamelyon）、合成シーンでの物体計数（CLEVRCounts）、ドイツの交通標識認識（GTSRB）のような自動運転関連タスク、最も近い車までの距離認識（KITTI Distance）など、いくつかの専門的、複雑、または抽象的なタスクでかなり弱いことが分かる。これらの結果は、より複雑なタスクにおけるゼロショットCLIPの貧弱な能力を浮き彫りにしている。対照的に、非専門家の人間は、計数、衛星画像分類、交通標識認識のようないくつかのこれらのタスクを頑健に実行できる。これは改善の余地が大きいことを示唆している。しかし、学習者が事前経験を持たない困難なタスク（例えばほとんどすべての人間にとってのリンパ節腫瘍分類、そしておそらくCLIPにとっても）に対して、少数ショット転移ではなくゼロショット転移を測定することが意味のある評価であるかどうかは不明確であると警告する。</p>
+
+<div class="figure-ref">図6: ゼロショットCLIPは少数ショット線形プローブを上回る。ゼロショットCLIPは同じ特徴空間で訓練された4ショット線形分類器の平均性能に匹敵し、公開されているモデル全体で16ショット線形分類器の最良の結果にほぼ匹敵する。20のデータセット（クラスごとに少なくとも16例を持つ）がこの分析に使用された。</div>
+
+<p class="original"><strong>Original:</strong> While comparing zero-shot performance to fully supervised models contextualizes the task-learning capabilities of CLIP, comparing to few-shot methods is a more direct comparison, since zero-shot is its limit. In Figure 6, we visualize how zero-shot CLIP compares to few-shot logistic regression on the features of many image models including the best publicly available ImageNet models, self-supervised learning methods, and CLIP itself. While it is intuitive to expect zero-shot to underperform one-shot, we instead find that zero-shot CLIP matches the performance of 4-shot logistic regression on the same feature space. This is likely due to an important difference between the zero-shot and few-shot approach. First, CLIP's zero-shot classifier is generated via natural language which allows for visual concepts to be directly specified ("communicated"). By contrast, "normal" supervised learning must infer concepts indirectly from training examples. Context-less example-based learning has the drawback that many different hypotheses can be consistent with the data, especially in the one-shot case. A single image often contains many different visual concepts. Although a capable learner is able to exploit visual cues and heuristics, such as assuming that the concept being demonstrated is the primary object in an image, there is no guarantee.</p>
+
+<p class="translation"><strong>翻訳:</strong> ゼロショット性能を完全教師ありモデルと比較することはCLIPのタスク学習能力を文脈化するが、ゼロショットがその極限であるため、少数ショット法との比較の方がより直接的な比較である。図6では、ゼロショットCLIPが、公開されている最良のImageNetモデル、自己教師あり学習手法、およびCLIP自体を含む多くの画像モデルの特徴上での少数ショットロジスティック回帰とどのように比較されるかを可視化している。ゼロショットが1ショットを下回ると期待するのは直感的だが、代わりにゼロショットCLIPは同じ特徴空間上で4ショットロジスティック回帰の性能に匹敵することを見出した。これはゼロショットと少数ショットのアプローチ間の重要な違いによるものと思われる。第一に、CLIPのゼロショット分類器は自然言語を介して生成され、視覚概念を直接指定（「伝達」）できる。対照的に、「通常の」教師あり学習は訓練例から間接的に概念を推論しなければならない。文脈なしの例ベース学習には、多くの異なる仮説がデータと整合し得るという欠点があり、特に1ショットの場合はそうである。単一の画像はしばしば多くの異なる視覚概念を含む。有能な学習者は視覚的手がかりやヒューリスティック（例えば、示されている概念が画像の主要な物体であると仮定するなど）を活用できるが、保証はない。</p>
+
+<p class="original"><strong>Original:</strong> A potential resolution of this discrepancy between zero-shot and few-shot performance is to use CLIP's zero-shot classifier as a prior for the weights of the few-shot classifier. While adding an L2 penalty towards the generated weights is a straightforward implementation of this idea, we found that hyperparameter optimization would often select for such a large value of this regularizer that the resulting few-shot classifier was "just" the zero-shot classifier. Research into better methods of combining the strength of zero-shot transfer with flexibility of few-shot learning is a promising direction for future work.</p>
+
+<p class="translation"><strong>翻訳:</strong> ゼロショットと少数ショットの性能間のこの不一致の潜在的な解決策は、CLIPのゼロショット分類器を少数ショット分類器の重みの事前分布として使用することである。生成された重みに向けたL2ペナルティを追加することはこのアイデアの直接的な実装だが、ハイパーパラメータ最適化がしばしばこの正則化の非常に大きな値を選択し、結果として得られる少数ショット分類器が「単に」ゼロショット分類器になることを見出した。ゼロショット転移の強みと少数ショット学習の柔軟性を組み合わせるより良い方法の研究は、将来の研究の有望な方向である。</p>
+
+<p class="original"><strong>Original:</strong> When comparing zero-shot CLIP to few-shot logistic regression on the features of other models, zero-shot CLIP roughly matches the performance of the best performing 16-shot classifier in our evaluation suite, which uses the features of a BiT-M ResNet-152x2 trained on ImageNet-21K. We are certain that a BiT-L model trained on JFT-300M would perform even better but these models have not been publicly released. That a BiT-M ResNet-152x2 performs best in a 16-shot setting is somewhat surprising since, as analyzed in Section 3.2, the Noisy Student EfficientNet-L2 outperforms it in a fully supervised setting by almost 5% on average across 27 datasets.</p>
+
+<p class="translation"><strong>翻訳:</strong> 他のモデルの特徴上での少数ショットロジスティック回帰とゼロショットCLIPを比較すると、ゼロショットCLIPは評価スイートで最高性能の16ショット分類器（ImageNet-21Kで訓練されたBiT-M ResNet-152x2の特徴を使用）の性能にほぼ匹敵する。JFT-300Mで訓練されたBiT-Lモデルがさらに良い性能を発揮することは確信しているが、これらのモデルは公開されていない。BiT-M ResNet-152x2が16ショット設定で最高性能を発揮することはやや驚きである。3.2節で分析したように、Noisy Student EfficientNet-L2は完全教師あり設定で27のデータセット全体で平均してほぼ5%上回っているからである。</p>
+
+<div class="figure-ref">図7: ゼロショット転移のデータ効率は大きく異なる。同じCLIP特徴空間上の線形分類器がゼロショット分類器の性能に匹敵するために必要なクラスごとのラベル付き例の数を計算することで、ゼロショット転移の有効性を文脈化する。値は1、2、4、8、16ショットおよび完全教師あり結果の対数線形補間から推定される。性能は、2つのデータセットで1ショット分類器を依然下回るものから、推定184のラベル付き例/クラスに匹敵するものまで大きく変動する。</div>
+
+<p class="original"><strong>Original:</strong> In addition to studying the average performance of zero-shot CLIP and few-shot logistic regression, we also examine performance on individual datasets. In Figure 7, we show estimates for the number of labeled examples per class that a logistic regression classifier on the same feature space requires to match the performance of zero-shot CLIP. Since zero-shot CLIP is also a linear classifier, this estimates the effective data efficiency of zero-shot transfer in this setting. In order to avoid training thousands of linear classifiers, we estimate the effective data efficiency based on a log-linear interpolation of the performance of a 1, 2, 4, 8, 16-shot (when possible), and a fully supervised linear classifier trained on each dataset. We find that zero-shot transfer can have widely varying efficiency per dataset from less than 1 labeled example per class to 184. Two datasets, Flowers102 and EuroSAT underperform one-shot models. Half of the datasets require less than 5 examples per class with a median of 5.4. However, the mean estimated data efficiency is 20.8 examples per class. This is due to the 20% of datasets where supervised classifiers require many labeled examples per class in order to match performance. On ImageNet, zero-shot CLIP matches the performance of a 16-shot linear classifier trained on the same feature space.</p>
+
+<p class="translation"><strong>翻訳:</strong> ゼロショットCLIPと少数ショットロジスティック回帰の平均性能を研究することに加えて、個々のデータセットでの性能も検討する。図7では、同じ特徴空間上のロジスティック回帰分類器がゼロショットCLIPの性能に匹敵するために必要なクラスごとのラベル付き例の数の推定値を示す。ゼロショットCLIPも線形分類器であるため、これはこの設定でのゼロショット転移の有効なデータ効率を推定するものである。数千の線形分類器を訓練することを避けるため、1、2、4、8、16ショット（可能な場合）、および各データセットで訓練された完全教師あり線形分類器の性能の対数線形補間に基づいて有効なデータ効率を推定する。ゼロショット転移は、クラスごとに1つ未満のラベル付き例から184まで、データセットごとに大きく異なる効率を持ち得ることを見出した。2つのデータセット、Flowers102とEuroSATは1ショットモデルを下回る。データセットの半数はクラスごとに5例未満を必要とし、中央値は5.4である。しかし、平均推定データ効率はクラスごとに20.8例である。これは、教師あり分類器が性能に匹敵するためにクラスごとに多くのラベル付き例を必要とする20%のデータセットによるものである。ImageNetでは、ゼロショットCLIPは同じ特徴空間で訓練された16ショット線形分類器の性能に匹敵する。</p>
+
+<div class="figure-ref">図8: ゼロショット性能は線形プローブ性能と相関するが、依然として主に最適以下である。データセット全体でのゼロショットと線形プローブ性能の比較は強い相関を示し、ゼロショット性能は主に10〜25ポイント低くシフトしている。5つのデータセットのみでゼロショット性能が線形プローブ性能に接近する（差が3ポイント以下）。</div>
+
+<p class="original"><strong>Original:</strong> If we assume that evaluation datasets are large enough that the parameters of linear classifiers trained on them are well estimated, then, because CLIP's zero-shot classifier is also a linear classifier, the performance of the fully supervised classifiers roughly sets an upper bound for what zero-shot transfer can achieve. In Figure 8 we compare CLIP's zero-shot performance with fully supervised linear classifiers across datasets. The dashed, y = x line represents an "optimal" zero-shot classifier that matches the performance of its fully supervised equivalent. For most datasets, the performance of zero-shot classifiers still underperform fully supervised classifiers by 10% to 25%, suggesting that there is still plenty of headroom for improving CLIP's task-learning and zero-shot transfer capabilities.</p>
+
+<p class="translation"><strong>翻訳:</strong> 評価データセットが、それらで訓練された線形分類器のパラメータが十分に推定されるほど大きいと仮定すると、CLIPのゼロショット分類器も線形分類器であるため、完全教師あり分類器の性能はゼロショット転移が達成できるものの大まかな上限を設定する。図8では、CLIPのゼロショット性能をデータセット全体の完全教師あり線形分類器と比較する。破線のy = xの線は、完全教師ありの同等物の性能に匹敵する「最適な」ゼロショット分類器を表す。ほとんどのデータセットでは、ゼロショット分類器の性能は完全教師あり分類器をまだ10%から25%下回っており、CLIPのタスク学習とゼロショット転移能力を改善するための余地がまだ十分にあることを示唆している。</p>
+
+<p class="original"><strong>Original:</strong> There is a positive correlation of 0.82 (p-value &lt; 10⁻⁶) between zero-shot performance and fully supervised performance, suggesting that CLIP is relatively consistent at connecting underlying representation and task learning to zero-shot transfer. However, zero-shot CLIP only approaches fully supervised performance on 5 datasets: STL10, CIFAR10, Food101, OxfordPets, and Caltech101. On all 5 datasets, both zero-shot accuracy and fully supervised accuracy are over 90%. This suggests that CLIP may be more effective at zero-shot transfer for tasks where its underlying representations are also high quality. The slope of a linear regression model predicting zero-shot performance as a function of fully supervised performance estimates that for every 1% improvement in fully supervised performance, zero-shot performance improves by 1.28%. However, the 95th-percentile confidence intervals still include values of less than 1 (0.93-1.79).</p>
+
+<p class="translation"><strong>翻訳:</strong> ゼロショット性能と完全教師あり性能の間には0.82の正の相関（p値 &lt; 10⁻⁶）があり、CLIPが基礎となる表現とタスク学習をゼロショット転移に結びつけるのに比較的一貫していることを示唆している。しかし、ゼロショットCLIPは5つのデータセット（STL10、CIFAR10、Food101、OxfordPets、Caltech101）でのみ完全教師あり性能に接近する。これら5つのデータセットすべてで、ゼロショット精度と完全教師あり精度の両方が90%を超えている。これは、CLIPが基礎となる表現も高品質であるタスクにおいて、ゼロショット転移においてより効果的である可能性を示唆している。完全教師あり性能の関数としてゼロショット性能を予測する線形回帰モデルの傾きは、完全教師あり性能の1%改善ごとにゼロショット性能が1.28%改善することを推定している。しかし、95パーセンタイル信頼区間は依然として1未満の値（0.93-1.79）を含んでいる。</p>
+
+<div class="figure-ref">図9: ゼロショットCLIP性能はモデル計算量の関数として滑らかにスケールする。36の異なるデータセット上の39の評価全体で、平均ゼロショット誤差は、5つの異なるCLIPモデルにわたる44倍の計算量範囲で対数-対数線形トレンドによってうまくモデル化される。薄く陰影付けされた線は個々の評価での性能を示し、全体的なトレンドが滑らかであるにもかかわらず性能がはるかに多様であることを示している。</div>
+
+<p class="original"><strong>Original:</strong> Over the past few years, empirical studies of deep learning systems have documented that performance is predictable as a function of important quantities such as training compute and dataset size (Hestness et al., 2017; Kaplan et al., 2020). The GPT family of models has so far demonstrated consistent improvements in zero-shot performance across a 1000x increase in training compute. In Figure 9, we check whether the zero-shot performance of CLIP follows a similar scaling pattern. We plot the average error rate of the 5 ResNet CLIP models across 39 evaluations on 36 different datasets and find that a similar log-log linear scaling trend holds for CLIP across a 44x increase in model compute. While the overall trend is smooth, we found that performance on individual evaluations can be much noisier. We are unsure whether this is caused by high variance between individual training runs on sub-tasks (as documented in D'Amour et al. (2020)) masking a steadily improving trend or whether performance is actually non-monotonic as a function of compute on some tasks.</p>
+
+<p class="translation"><strong>翻訳:</strong> 過去数年間、深層学習システムの実証的研究は、性能が訓練計算量やデータセットサイズのような重要な量の関数として予測可能であることを記録してきた（Hestness et al., 2017; Kaplan et al., 2020）。GPTファミリーのモデルはこれまで、訓練計算量の1000倍の増加にわたってゼロショット性能の一貫した改善を実証してきた。図9では、CLIPのゼロショット性能が同様のスケーリングパターンに従うかどうかを確認する。36の異なるデータセット上の39の評価にわたる5つのResNet CLIPモデルの平均エラー率をプロットし、同様の対数-対数線形スケーリングトレンドが44倍のモデル計算量の増加にわたってCLIPに当てはまることを見出した。全体的なトレンドは滑らかであるが、個々の評価での性能ははるかにノイズが多いことを見出した。これが、着実に改善するトレンドを覆い隠すサブタスク上の個々の訓練実行間の高い分散（D'Amour et al. (2020)で記録されているように）によるものか、それとも一部のタスクで性能が計算量の関数として実際に非単調であるのかは不明である。</p>
+
+<h3 id="s32">3.2 表現学習</h3>
+
+<p class="original"><strong>Original:</strong> While we have extensively analyzed the task-learning capabilities of CLIP through zero-shot transfer in the previous section, it is more common to study the representation learning capabilities of a model. There exist many ways to evaluate the quality of representations as well as disagreements over what properties an "ideal" representation should have (Locatello et al., 2020). Fitting a linear classifier on a representation extracted from the model and measuring its performance on various datasets is a common approach. An alternative is measuring the performance of end-to-end fine-tuning of the model. This increases flexibility, and prior work has convincingly demonstrated that fine-tuning outperforms linear classification on most image classification datasets (Kornblith et al., 2019; Zhai et al., 2019). While the high performance of fine-tuning motivates its study for practical reasons, we still opt for linear classifier based evaluation for several reasons. Our work is focused on developing a high-performing task and dataset-agnostic pre-training approach. Fine-tuning, because it adapts representations to each dataset during the fine-tuning phase, can compensate for and potentially mask failures to learn general and robust representations during the pre-training phase. Linear classifiers, because of their limited flexibility, instead highlight these failures and provide clear feedback during development. For CLIP, training supervised linear classifiers has the added benefit of being very similar to the approach used for its zero-shot classifiers which enables extensive comparisons and analysis in Section 3.1. Finally, we aim to compare CLIP to a comprehensive set of existing models across many tasks. Studying 66 different models on 27 different datasets requires tuning 1782 different evaluations. Fine-tuning opens up a much larger design and hyper-parameter space, which makes it difficult to fairly evaluate and computationally expensive to compare a diverse set of techniques as discussed in other large scale empirical studies (Lucic et al., 2018; Choi et al., 2019). By comparison, linear classifiers require minimal hyper-parameter tuning and have standardized implementations and evaluation procedures. Please see Appendix A for further details on evaluation.</p>
+
+<p class="translation"><strong>翻訳:</strong> 前節でゼロショット転移を通じてCLIPのタスク学習能力を広範に分析したが、モデルの表現学習能力を研究する方がより一般的である。表現の品質を評価する方法は多数存在し、「理想的な」表現が持つべき特性についての意見の相違も存在する（Locatello et al., 2020）。モデルから抽出された表現上で線形分類器をフィッティングし、様々なデータセットでの性能を測定することは一般的なアプローチである。代替案は、モデルのエンドツーエンドファインチューニングの性能を測定することである。これは柔軟性を高め、先行研究はファインチューニングがほとんどの画像分類データセットで線形分類を上回ることを説得力をもって実証している（Kornblith et al., 2019; Zhai et al., 2019）。ファインチューニングの高性能は実用的な理由からその研究を動機付けるが、我々はいくつかの理由から線形分類器ベースの評価を依然として選択する。我々の研究は、高性能なタスクおよびデータセット非依存の事前学習アプローチの開発に焦点を当てている。ファインチューニングは、ファインチューニング段階で各データセットに表現を適応させるため、事前学習段階で一般的で頑健な表現を学習する失敗を補償し、潜在的に覆い隠すことができる。線形分類器は、その限られた柔軟性のため、代わりにこれらの失敗を浮き彫りにし、開発中に明確なフィードバックを提供する。CLIPにとって、教師あり線形分類器の訓練は、ゼロショット分類器に使用されるアプローチと非常に類似しているという追加の利点があり、3.1節での広範な比較と分析を可能にする。最後に、我々はCLIPを多くのタスクにわたる既存モデルの包括的なセットと比較することを目指している。27の異なるデータセット上で66の異なるモデルを研究するには、1782の異なる評価をチューニングする必要がある。ファインチューニングははるかに大きな設計とハイパーパラメータ空間を開き、他の大規模実証研究で議論されているように（Lucic et al., 2018; Choi et al., 2019）、多様な技術のセットを公平に評価し比較することを困難かつ計算的に高価にする。比較すると、線形分類器は最小限のハイパーパラメータチューニングを必要とし、標準化された実装と評価手順を持つ。評価の詳細については付録Aを参照されたい。</p>
+
+<div class="figure-ref">図10: CLIPモデルの線形プローブ性能と最先端コンピュータビジョンモデルとの比較。EfficientNet（Tan &amp; Le, 2019; Xie et al., 2020）、MoCo（Chen et al., 2020e）、Instagram事前学習ResNeXtモデル（Mahajan et al., 2018; Touvron et al., 2019）、BiT（Kolesnikov et al., 2019）、ViT（Dosovitskiy et al., 2020）、SimCLRv2（Chen et al., 2020d）、BYOL（Grill et al., 2020）、および元のResNetモデル（He et al., 2016b）を含む。（左）スコアはKornblithら（2019）が研究した12のデータセットで平均化されている。（右）スコアはより多様な分布を含む27のデータセットで平均化されている。点線は事前学習よりも高い解像度で画像上でファインチューニングまたは評価されたモデルを示す。個々のスコアは表10、各データセットのプロットは図20を参照されたい。</div>
+
+<p class="original"><strong>Original:</strong> Figure 10 summarizes our findings. To minimize selection effects that could raise concerns of confirmation or reporting bias, we first study performance on the 12 dataset evaluation suite from Kornblith et al. (2019). While small CLIP models such as a ResNet-50 and ResNet-101 outperform other ResNets trained on ImageNet-1K (BiT-S and the originals), they underperform ResNets trained on ImageNet-21K (BiT-M). These small CLIP models also underperform models in the EfficientNet family with similar compute requirements. However, models trained with CLIP scale very well and the largest model we trained (ResNet-50x64) slightly outperforms the best performing existing model (a Noisy Student EfficientNet-L2) on both overall score and compute efficiency. We also find that CLIP vision transformers are about 3x more compute efficient than CLIP ResNets, which allows us to reach higher overall performance within our compute budget. These results qualitatively replicate the findings of Dosovitskiy et al. (2020) which reported that vision transformers are more compute efficient than convnets when trained on sufficiently large datasets. Our best overall model is a ViT-L/14 that is fine-tuned at a higher resolution of 336 pixels on our dataset for 1 additional epoch. This model outperforms the best existing model across this evaluation suite by an average of 2.6%.</p>
+
+<p class="translation"><strong>翻訳:</strong> 図10は我々の知見を要約している。確認バイアスや報告バイアスの懸念を引き起こす可能性のある選択効果を最小化するため、まずKornblithら（2019）の12データセット評価スイートでの性能を研究する。ResNet-50やResNet-101のような小さなCLIPモデルは、ImageNet-1Kで訓練された他のResNet（BiT-Sおよびオリジナル）を上回るが、ImageNet-21Kで訓練されたResNet（BiT-M）を下回る。これらの小さなCLIPモデルは、同様の計算要件を持つEfficientNetファミリーのモデルも下回る。しかし、CLIPで訓練されたモデルは非常によくスケールし、我々が訓練した最大のモデル（ResNet-50x64）は、総合スコアと計算効率の両方で最高性能の既存モデル（Noisy Student EfficientNet-L2）をわずかに上回る。また、CLIPビジョントランスフォーマーはCLIP ResNetよりも約3倍計算効率が良く、計算予算内でより高い総合性能に到達できることを見出した。これらの結果は、十分に大きなデータセットで訓練された場合、ビジョントランスフォーマーが畳み込みネットワークよりも計算効率が良いと報告したDosovitskiyら（2020）の知見を定性的に再現している。我々の最良の総合モデルはViT-L/14であり、我々のデータセット上で336ピクセルのより高い解像度で1エポック追加ファインチューニングされたものである。このモデルはこの評価スイート全体で最高の既存モデルを平均2.6%上回る。</p>
+
+<p class="original"><strong>Original:</strong> As Figure 21 qualitatively shows, CLIP models learn a wider set of tasks than has previously been demonstrated in a single computer vision model trained end-to-end from random initialization. These tasks include geo-localization, optical character recognition, facial emotion recognition, and action recognition. None of these tasks are measured in the evaluation suite of Kornblith et al. (2019). This could be argued to be a form of selection bias in Kornblith et al. (2019)'s study towards tasks that overlap with ImageNet. To address this, we also measure performance on a broader 27 dataset evaluation suite. This evaluation suite, detailed in Appendix A includes datasets representing the aforementioned tasks, German Traffic Signs Recognition Benchmark (Stallkamp et al., 2011), as well as several other datasets adapted from VTAB (Zhai et al., 2019).</p>
+
+<p class="translation"><strong>翻訳:</strong> 図21が定性的に示すように、CLIPモデルは、ランダム初期化からエンドツーエンドで訓練された単一のコンピュータビジョンモデルでこれまで実証されたよりも広範なタスクのセットを学習する。これらのタスクには、地理的位置推定、光学文字認識、顔の感情認識、行動認識が含まれる。これらのタスクはいずれもKornblithら（2019）の評価スイートでは測定されていない。これはKornblithら（2019）の研究がImageNetと重複するタスクに偏った一種の選択バイアスであると論じることができる。これに対処するため、より広範な27データセット評価スイートでの性能も測定する。この評価スイートは付録Aで詳述され、前述のタスクを表すデータセット、ドイツ交通標識認識ベンチマーク（Stallkamp et al., 2011）、およびVTAB（Zhai et al., 2019）から適応された他のいくつかのデータセットを含んでいる。</p>
+
+<p class="original"><strong>Original:</strong> On this broader evaluation suite, the benefits of CLIP are more clear. All CLIP models, regardless of scale, outperform all evaluated systems in terms of compute efficiency. The improvement in average score of the best model over previous systems increases from 2.6% to 5%. We also find that self-supervised systems do noticeably better on our broader evaluation suite. For instance, while SimCLRv2 still underperforms BiT-M on average on the 12 datasets of Kornblith et al. (2019), SimCLRv2 outperforms BiT-M on our 27 dataset evaluation suite. These findings suggest continuing to expand task diversity and coverage in order to better understand the "general" performance of systems. We suspect additional evaluation efforts along the lines of VTAB to be valuable.</p>
+
+<p class="translation"><strong>翻訳:</strong> このより広範な評価スイートでは、CLIPの利点がより明確である。すべてのCLIPモデルは、スケールに関係なく、計算効率の点ですべての評価システムを上回る。最良モデルの平均スコアの以前のシステムに対する改善は2.6%から5%に増加する。また、自己教師ありシステムがより広範な評価スイートで著しく良い性能を発揮することを見出した。例えば、SimCLRv2はKornblithら（2019）の12データセットでは平均してBiT-Mを依然として下回るが、我々の27データセット評価スイートではSimCLRv2はBiT-Mを上回る。これらの知見は、システムの「一般的な」性能をよりよく理解するために、タスクの多様性とカバレッジを拡大し続けることを示唆している。VTABに沿った追加の評価努力が価値があると考える。</p>
+
+<div class="figure-ref">図11: CLIPの特徴は、多様なデータセットで最良のImageNetモデルの特徴を上回る。CLIPの特徴上で線形分類器をフィッティングすることは、27のデータセットのうち21でNoisy Student EfficientNet-L2を使用することを上回る。</div>
+
+<p class="original"><strong>Original:</strong> In addition to the aggregate analysis above, we visualize per-dataset differences in the performance of the best CLIP model and the best model in our evaluation suite across all 27 datasets in Figure 11. CLIP outperforms the Noisy Student EfficientNet-L2 on 21 of the 27 datasets. CLIP improves the most on tasks which require OCR (SST2 and HatefulMemes), geo-localization and scene recognition (Country211, SUN397), and activity recognition in videos (Kinetics700 and UCF101). In addition CLIP also does much better on fine-grained car and traffic sign recognition (Stanford Cars and GTSRB). This may reflect a problem with overly narrow supervision in ImageNet. A result such as the 14.7% improvement on GTSRB could be indicative of an issue with ImageNet-1K, which has only a single label for all traffic and street signs. This could encourage a supervised representation to collapse intra-class details and hurt accuracy on a fine-grained downstream task. As mentioned, CLIP still underperforms the EfficientNet on several datasets. Unsurprisingly, the dataset that the EfficientNet does best relative to CLIP on is the one it was trained on: ImageNet. The EffcientNet also slightly outperforms CLIP on low-resolution datasets such as CIFAR10 and CIFAR100. We suspect this is at least partly due to the lack of scale-based data augmentation in CLIP. The EfficientNet also does slightly better on PatchCamelyon and CLEVRCounts, datasets where overall performance is still low for both approaches.</p>
+
+<p class="translation"><strong>翻訳:</strong> 上記の集計分析に加えて、図11で27のデータセット全体にわたる最良のCLIPモデルと評価スイートの最良モデルの性能のデータセットごとの違いを可視化する。CLIPは27のデータセットのうち21でNoisy Student EfficientNet-L2を上回る。CLIPは、OCRを必要とするタスク（SST2およびHatefulMemes）、地理的位置推定とシーン認識（Country211、SUN397）、および動画における活動認識（Kinetics700およびUCF101）で最も改善する。さらに、CLIPは細粒度の車と交通標識の認識（Stanford CarsおよびGTSRB）でもはるかに良い性能を発揮する。これはImageNetにおける過度に狭い教師信号の問題を反映している可能性がある。GTSRBでの14.7%の改善のような結果は、すべての交通標識と道路標識に対して単一のラベルしか持たないImageNet-1Kの問題を示唆している可能性がある。これは教師あり表現がクラス内の詳細を崩壊させることを促し、細粒度の下流タスクでの精度を損なう可能性がある。前述のように、CLIPはいくつかのデータセットで依然としてEfficientNetを下回る。当然ながら、EfficientNetがCLIPに対して最も良い性能を発揮するデータセットは、それが訓練されたデータセットであるImageNetである。EfficientNetはまた、CIFAR10やCIFAR100のような低解像度データセットでもCLIPをわずかに上回る。これは少なくとも部分的には、CLIPにおけるスケールベースのデータ拡張の欠如によるものと推測する。EfficientNetはまた、両方のアプローチで総合性能がまだ低いデータセットであるPatchCamelyonとCLEVRCountsでもわずかに良い性能を発揮する。</p>
+
+<h3 id="s33">3.3 自然分布シフトへの頑健性</h3>
+
+<p class="original"><strong>Original:</strong> In 2015, it was announced that a deep learning model exceeded human performance on the ImageNet test set (He et al., 2015). However, research in the subsequent years has repeatedly found that these models still make many simple mistakes (Dodge &amp; Karam, 2017; Geirhos et al., 2018; Alcorn et al., 2019), and new benchmarks testing these systems has often found their performance to be much lower than both their ImageNet accuracy and human accuracy (Recht et al., 2019; Barbu et al., 2019). What explains this discrepancy? Various ideas have been suggested and studied (Ilyas et al., 2019; Geirhos et al., 2020). A common theme of proposed explanations is that deep learning models are exceedingly adept at finding correlations and patterns which hold across their training dataset and thus improve in-distribution performance. However many of these correlations and patterns are actually spurious and do not hold for other distributions and result in large drops in performance on other datasets.</p>
+
+<p class="translation"><strong>翻訳:</strong> 2015年、深層学習モデルがImageNetテストセットで人間の性能を超えたと発表された（He et al., 2015）。しかし、その後の数年間の研究は、これらのモデルが依然として多くの単純な間違いを犯すことを繰り返し見出しており（Dodge &amp; Karam, 2017; Geirhos et al., 2018; Alcorn et al., 2019）、これらのシステムをテストする新しいベンチマークは、しばしばそれらの性能がImageNet精度と人間の精度の両方よりもはるかに低いことを見出している（Recht et al., 2019; Barbu et al., 2019）。この不一致を何が説明するのか？様々なアイデアが提案され研究されてきた（Ilyas et al., 2019; Geirhos et al., 2020）。提案された説明の共通テーマは、深層学習モデルが訓練データセット全体で成立する相関とパターンを見つけることに極めて長けており、それによって分布内性能を改善するというものである。しかし、これらの相関とパターンの多くは実際には見せかけのものであり、他の分布では成立せず、他のデータセットでの性能の大幅な低下をもたらす。</p>
+
+<p class="original"><strong>Original:</strong> We caution that, to date, most of these studies limit their evaluation to models trained on ImageNet. Recalling the topic of discussion, it may be a mistake to generalize too far from these initial findings. To what degree are these failures attributable to deep learning, ImageNet, or some combination of the two? CLIP models, which are trained via natural language supervision on a very large dataset and are capable of high zero-shot performance, are an opportunity to investigate this question from a different angle.</p>
+
+<p class="translation"><strong>翻訳:</strong> これまでのところ、これらの研究のほとんどは評価をImageNetで訓練されたモデルに限定していると警告する。議論の主題を思い出すと、これらの初期の知見からあまりにも一般化しすぎるのは間違いかもしれない。これらの失敗はどの程度深層学習に起因するのか、ImageNetに起因するのか、それとも両方の組み合わせに起因するのか？非常に大きなデータセット上で自然言語による教師あり学習で訓練され、高いゼロショット性能を発揮できるCLIPモデルは、この問題を異なる角度から調査する機会である。</p>
+
+<p class="original"><strong>Original:</strong> Taori et al. (2020) is a recent comprehensive study moving towards quantifying and understanding these behaviors for ImageNet models. Taori et al. (2020) study how the performance of ImageNet models change when evaluated on natural distribution shifts. They measure performance on a set of 7 distribution shifts: ImageNetV2 (Recht et al., 2019), ImageNet Sketch (Wang et al., 2019), Youtube-BB and ImageNet-Vid (Shankar et al., 2019), ObjectNet (Barbu et al., 2019), ImageNet Adversarial (Hendrycks et al., 2019), and ImageNet Rendition (Hendrycks et al., 2020a). They distinguish these datasets, which all consist of novel images collected from a variety of sources, from synthetic distribution shifts such as ImageNet-C (Hendrycks &amp; Dietterich, 2019), Stylized ImageNet (Geirhos et al., 2018), or adversarial attacks (Goodfellow et al., 2014) which are created by perturbing existing images in various ways. They propose this distinction because in part because they find that while several techniques have been demonstrated to improve performance on synthetic distribution shifts, they often fail to yield consistent improvements on natural distributions.</p>
+
+<p class="translation"><strong>翻訳:</strong> Taoriら（2020）は、ImageNetモデルのこれらの振る舞いを定量化し理解するに向けた最近の包括的研究である。Taoriら（2020）は、自然分布シフトで評価されたときにImageNetモデルの性能がどのように変化するかを研究している。彼らは7つの分布シフトのセットで性能を測定する：ImageNetV2（Recht et al., 2019）、ImageNet Sketch（Wang et al., 2019）、Youtube-BBおよびImageNet-Vid（Shankar et al., 2019）、ObjectNet（Barbu et al., 2019）、ImageNet Adversarial（Hendrycks et al., 2019）、およびImageNet Rendition（Hendrycks et al., 2020a）。彼らは、様々なソースから収集された新規画像からなるこれらのデータセットを、既存の画像を様々な方法で摂動させることによって作成されるImageNet-C（Hendrycks &amp; Dietterich, 2019）、Stylized ImageNet（Geirhos et al., 2018）、または敵対的攻撃（Goodfellow et al., 2014）のような合成分布シフトと区別している。彼らはこの区別を提案する。その理由の一部は、いくつかの技術が合成分布シフトでの性能を改善することが実証されている一方で、自然分布では一貫した改善をもたらすことにしばしば失敗することを見出したからである。</p>
+
+<p class="original"><strong>Original:</strong> Across these collected datasets, the accuracy of ImageNet models drop well below the expectation set by the ImageNet validation set. For the following summary discussion we report average accuracy across all 7 natural distribution shift datasets and average accuracy across the corresponding class subsets of ImageNet unless otherwise specified. Additionally, for Youtube-BB and ImageNet-Vid, which have two different evaluation settings, we use the average of pm-0 and pm-10 accuracy.</p>
+
+<p class="translation"><strong>翻訳:</strong> これらの収集されたデータセット全体で、ImageNetモデルの精度はImageNet検証セットによって設定された期待をはるかに下回る。以下の要約議論では、特に明記しない限り、7つの自然分布シフトデータセット全体の平均精度とImageNetの対応するクラスサブセット全体の平均精度を報告する。さらに、2つの異なる評価設定を持つYoutube-BBとImageNet-Vidについては、pm-0とpm-10精度の平均を使用する。</p>
+
+<p class="original"><strong>Original:</strong> A ResNet-101 makes 5 times as many mistakes when evaluated on these natural distribution shifts compared to the ImageNet validation set. Encouragingly however, Taori et al. (2020) find that accuracy under distribution shift increases predictably with ImageNet accuracy and is well modeled as a linear function of logit-transformed accuracy. Taori et al. (2020) use this finding to propose that robustness analysis should distinguish between effective and relative robustness. Effective robustness measures improvements in accuracy under distribution shift above what is predicted by the documented relationship between in-distribution and out-of-distribution accuracy. Relative robustness captures</p>
+
+<p class="translation"><strong>翻訳:</strong> ResNet-101は、これらの自然分布シフトで評価されたとき、ImageNet検証セットと比較して5倍の間違いを犯す。しかし心強いことに、Taoriら（2020）は、分布シフト下での精度がImageNet精度とともに予測可能に増加し、ロジット変換された精度の線形関数としてよくモデル化されることを見出した。Taoriら（2020）はこの知見を用いて、頑健性分析は実効的頑健性と相対的頑健性を区別すべきであると提案している。実効的頑健性は、分布内精度と分布外精度の間の記録された関係によって予測されるものを超える、分布シフト下での精度の改善を測定する。相対的頑健性は、</p>
+
+<p class="note">※ 原文はここで途切れています（URL_contentの末尾）。以降のセクション（3.3の続き、4以降、第7節など）は提供された内容に含まれていません。</p>
+
+</div>
+
+<hr>
+
+<div class="footnote">
+<p><strong>翻訳についての注記：</strong> 本翻訳は提供された論文の抜粋（Page 1〜13の一部）に基づいています。原文の完全な内容は <a href="https://cdn.openai.com/papers/Learning_Transferable_Visual_Models_From_Natural_Language_Supervision.pdf">https://cdn.openai.com/papers/Learning_Transferable_Visual_Models_From_Natural_Language_Supervision.pdf</a> を参照してください。</p>
+<p><strong>図版の代替：</strong> 図1〜11、表1は番号と簡単な説明で代替しています。実際の図表は原文PDFを参照してください。</p>
+<p><strong>数式：</strong> 本文中の数式はLaTeX形式で記載しています。例えば <code>N × N</code>、<code>N² − N</code>、<code>τ</code>、<code>y = x</code> など。</p>
+</div>
+
+</body>
+</html>
